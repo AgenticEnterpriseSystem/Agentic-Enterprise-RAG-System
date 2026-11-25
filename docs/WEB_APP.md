@@ -30,7 +30,7 @@ Setup needs three folders. The quick start fills them in
 | `.cache/models/` | The embedding model cache (`models--BAAI--bge-base-en-v1.5`) |
 | `.cache/local-source/` | The dataset source checkout, which supplies the original Jira fields |
 
-If a teammate gives you a verified model cache, copy the whole
+If you already have a verified model cache, copy the whole
 `models--BAAI--bge-base-en-v1.5` folder, including the files its snapshot links
 point to. A folder of broken shortcuts won't work.
 
@@ -267,7 +267,7 @@ data. A changed corpus needs a new snapshot target.
 <a id="independent-fresh-setup-verification"></a>
 <a id="final-functional-evidence-and-remaining-limits"></a>
 
-A teammate's independent fresh setup is not yet a verified result. The
+A fresh setup on another computer is not yet a verified result. The
 [Docker test fixture](../tests/deployment/README.md) covers five fake documents
 only, not full-corpus use or answer quality.
 

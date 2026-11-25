@@ -19,9 +19,8 @@ For more background on any step, see the [full reference guide](WEB_APP.md).
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/), or Docker
   with Compose v2.10 or later. In Docker Desktop's settings, give Docker at
   least 8 GiB of memory.
-- Access to the team's
-  [Google Drive folder](https://drive.google.com/drive/folders/1ltfTpNLGdl_S9dBnozACJj3Eo1_Cc8i7?usp=sharing).
-  Ask a teammate if it says you need access.
+- The data bundle: the `files_web_app` folder in
+  [this Google Drive folder](https://drive.google.com/drive/folders/1ltfTpNLGdl_S9dBnozACJj3Eo1_Cc8i7?usp=sharing).
 
 ## 1. Check your tools
 
@@ -215,9 +214,10 @@ You're done. Everything below is optional.
 ## 11. Optional: turn on AI answers
 
 This sends your question and selected document excerpts to Anthropic, and it
-costs money. Agree on a spending limit with your team first.
+costs money. Decide on a spending limit first.
 
-1. Get an Anthropic API key from your team. Don't use someone else's.
+1. Create an Anthropic API key at <https://console.anthropic.com/settings/keys>.
+   Usage is billed to that account. Keep the key private.
 2. Open `.env.local` in a text editor. Change these lines if they already exist,
    and add any that are missing. Don't create duplicates:
 

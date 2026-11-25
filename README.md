@@ -19,7 +19,7 @@ Follow the **[quick start](docs/QUICKSTART.md)**: ten copy-paste steps from a
 fresh clone to a working search page, with a check after each one.
 
 You need Git, Python 3.11, Docker, a computer with 16 GiB of RAM, and access to
-the [team Drive folder](https://drive.google.com/drive/folders/1ltfTpNLGdl_S9dBnozACJj3Eo1_Cc8i7?usp=sharing)
+this [Google Drive folder](https://drive.google.com/drive/folders/1ltfTpNLGdl_S9dBnozACJj3Eo1_Cc8i7?usp=sharing)
 for the large data files, which aren't in Git.
 
 The first run is **free**: it searches and shows sources without calling a paid

@@ -1,6 +1,6 @@
 """Keep the copy-paste setup commands and links in sync with the real CLIs.
 
-A new teammate follows docs/QUICKSTART.md literally, so a renamed flag or moved
+Someone new follows docs/QUICKSTART.md literally, so a renamed flag or moved
 anchor would break their setup without any other test noticing.
 """
 import importlib.util

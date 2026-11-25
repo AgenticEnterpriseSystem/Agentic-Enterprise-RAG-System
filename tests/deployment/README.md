@@ -75,7 +75,7 @@ the exact roles. Never point these tests at a working app's database.
 ## Optional checks on the full dataset
 
 These advanced operator tools work only on the prepared
-`rag-ops01-full-20261104` installation. They are not a teammate setup shortcut.
+`rag-ops01-full-20261104` installation. They are not a setup shortcut.
 Don't change their project guards to run them elsewhere.
 
 | Helper | Purpose |

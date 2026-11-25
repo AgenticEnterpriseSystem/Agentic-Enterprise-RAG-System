@@ -5,17 +5,17 @@ the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Workflow
 
-1. Start from the version your task changes. For teammate testing, use the
-   branch or commit the team shared. Otherwise, the flow is a personal branch
+1. Start from the version your task changes. To test someone's version, use
+   the branch or commit they shared. Otherwise, the flow is a personal branch
    into `staging`, then a separately reviewed change from `staging` into `main`.
 2. Create your own branch, such as `hira/fix-login-message`. Don't overwrite
    someone else's.
 3. Make one focused change. Update the relevant guide if behavior changes.
 4. Run the checks below that cover your change.
 5. Commit the files you mean to share, push, and open a **pull request (PR)**: a
-   request for teammates to review and merge your changes.
+   request for others to review and merge your changes.
 6. In the PR, say what changed, why, and which checks passed. Merge after a
-   teammate's review and passing automated checks.
+   review and passing automated checks.
 
 A feature or bug fix should include tests. A wording-only change needs a link
 and accuracy check.
@@ -58,7 +58,7 @@ These tests use fake API responses and call no model. See the
 
 ## Choose files for a commit
 
-Include source, tests, setup files and docs. Add new files too, or teammates will
+Include source, tests, setup files and docs. Add new files too, or other people will
 get missing modules.
 
 Keep these local: real `.env` files, API keys, passwords, cookies, model caches,

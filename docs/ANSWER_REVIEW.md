@@ -14,7 +14,7 @@ Ask the operator for these, from the same review packet:
 | `rubric.md` | The full grading rules |
 | `blank-judgments.json` | Template for your ratings |
 
-On Jane's machine they are in `local-v2/eval-ext/20261115/sequential-pilot-05/human-review-01/`. They are not in Git, so a teammate needs them separately. The packet hides the machine grades, but its IDs can reveal the retrieval method, so it is not fully blinded.
+On Jane's machine they are in `local-v2/eval-ext/20261115/sequential-pilot-05/human-review-01/`. They are not in Git, so anyone else needs a separate copy. The packet hides the machine grades, but its IDs can reveal the retrieval method, so it is not fully blinded.
 
 ## 2. Review independently
 

@@ -12,7 +12,7 @@ Last checked: **November 16, 2026**.
 - **We don't yet know whether the adaptive agent beats fixed RAG.** No fair
   side-by-side comparison has been run.
 - **Some searches are slow.** One demo attempt timed out after 180 seconds.
-- **Setup on a teammate's computer hasn't been verified yet.** It has only been
+- **Setup on a fresh computer hasn't been verified yet.** It has only been
   run on the original developer's machine.
 
 ## What works
@@ -56,7 +56,7 @@ need an API key and a spending limit
    documents, are both unmeasured.
 5. **Slow meaning search.** In one demo attempt two searches took about 95 and
    79 seconds, and the request timed out. The cause is not yet known.
-6. **Teammate setup.** A fresh install on someone else's computer is still open.
+6. **Fresh setup.** A from-scratch install on another computer is still open.
 
 The project plan has **19 of 23 tickets accepted**. The rest are critic
 calibration, fair comparisons, outside quality review and release work.
