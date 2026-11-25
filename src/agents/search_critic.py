@@ -76,6 +76,19 @@ requested fact, copying its label verbatim as fact, in the given order. Do not
 add, merge, split or rename facts."""
 MAX_REQUESTED_FACTS = 10
 
+# Experiment option (ported verbatim from hira/testing, RAG_MATCHING_SOURCE=true): in
+# earlier live runs every wrong answer cited a similar but different document (another
+# customer, incident or design). Off by default; the harness measures it first.
+MATCHING_SOURCE_RULE = """
+
+Matching-source rule: before setting answers_requested_fact=true, check that the passage is
+about the SAME specific subject the question names: the same customer or account, incident
+(ID, date or affected service), product, project, design or document. A passage about a
+similar but different customer, incident, project or design never answers the question,
+even when it contains the requested kind of detail: set answers_requested_fact=false and say
+so in scope_reason. If the question names a subject and no supplied passage is clearly about
+it, mark the fact missing and suggest a query that names that subject."""
+
 
 ERROR_CODES = frozenset({'agent_error', 'invalid_input', 'truncated_output', 'invalid_json',
     'invalid_schema', 'provider_error', 'invalid_citation', 'missing_claims'})
@@ -143,14 +156,22 @@ def structured_completion(provider, system, payload, schema, *, output_schema=No
 
 class EvidenceCritic:
     def __init__(self, provider: Provider, config: GenerationConfig | None = None,
-                 *, system_prompt: str = SYSTEM_PROMPT, on_input=None, max_output_tokens: int = 2048):
+                 *, system_prompt: str = SYSTEM_PROMPT, on_input=None, max_output_tokens: int = 2048,
+                 matching_source: bool = False, subject_gate: bool = False):
         if type(max_output_tokens) is not int or not 1 <= max_output_tokens <= 8192:
             raise ValueError('Critic output token limit must be an integer from 1 to 8192')
         self.provider = provider
         self.config = config or GenerationConfig()
-        self.system_prompt = system_prompt
+        # The native checklist schema applies to the default prompt, with or without the rule.
+        self.native_prompt = system_prompt == SYSTEM_PROMPT
+        self.system_prompt = system_prompt + (MATCHING_SOURCE_RULE if matching_source else '')
         self.on_input = on_input
         self.max_output_tokens = max_output_tokens
+        # Experiment option (RAG_SUBJECT_GATE=true): a code check, not a prompt change.
+        # A fact counts as supported only if a cited passage names the question's
+        # subject (codename, ticket key, customer or project name). Live runs showed
+        # the critic approving a similar document about a different subject.
+        self.subject_gate = subject_gate
 
     def assess(self, request: GenerationRequest, *,
                requested_facts: tuple[str, ...] | None = None) -> tuple[CriticDecision, Usage]:
@@ -190,7 +211,7 @@ class EvidenceCritic:
                 missing_facts=("Evidence answering the question",),
                 suggested_queries=(request.question,),
             ), Usage(estimated_cost_usd=0)
-        native_checklist = self.system_prompt == SYSTEM_PROMPT and getattr(
+        native_checklist = self.native_prompt and getattr(
             self.provider, 'supports_structured_output', callable(
                 getattr(self.provider, 'complete_structured', None)))
         response_model = EvidenceAssessment if native_checklist else CriticDecision
@@ -255,7 +276,30 @@ class EvidenceCritic:
                     'citation_ids': tuple(dict.fromkeys(claim.citation_id for claim in fact.claims
                                                        if claim.answers_requested_fact))})
             normalized_facts.append(fact)
+        gated = []
+        if self.subject_gate:
+            from src.retrieval.query_rewrite import mentions_subject, subject_anchors
+            # Prefer the phrases the round-one rewrite extracted (they cover prose
+            # subjects); fall back to identifiers the regex can see.
+            anchors = tuple(request.subject_anchors) or subject_anchors(request.question)
+            by_id = {e.citation_id: e for e in selected}
+            if anchors:
+                for index, fact in enumerate(normalized_facts):
+                    if fact.status != 'supported' or not fact.citation_ids:
+                        continue
+                    cited = [by_id[cid] for cid in fact.citation_ids if cid in by_id and isinstance(by_id[cid], Evidence)]
+                    if cited and not any(mentions_subject(e.chunk.title + ' ' + e.chunk.text, anchors) for e in cited):
+                        gated.append(fact.fact)
+                        normalized_facts[index] = fact.model_copy(update={'status': 'missing', 'citation_ids': ()})
         decision = decision.model_copy(update={'facts': tuple(normalized_facts)})
+        if gated:
+            # The cited passage is about something else: search for the named subject
+            # instead of reading more of the wrong document.
+            subject = ' '.join(anchors)
+            decision = decision.model_copy(update={
+                'read_more_doc_ids': (),
+                'suggested_queries': tuple(dict.fromkeys((f'{subject} {label}' for label in gated[:2]))),
+                'clarification_question': None})
         if requested_facts:
             # A fixed checklist is authoritative: an omitted or renamed requested
             # fact is unresolved, and extra facts cannot block or grant approval.

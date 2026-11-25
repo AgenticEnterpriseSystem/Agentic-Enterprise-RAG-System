@@ -1,0 +1,70 @@
+{
+  "cases": 20,
+  "conditions": {
+    "given": {
+      "attempted": 19,
+      "clarifications": 6,
+      "complete_cases": 9,
+      "completed": 17,
+      "cost_usd": 0.075925,
+      "errors": {
+        "missing_claims": 1,
+        "provider_error": 1
+      },
+      "input_tokens": 53645,
+      "missing_fact_cases": 8,
+      "output_tokens": 4456,
+      "premature_approval_causes": {
+        "distractor_accepted": 1
+      },
+      "premature_approvals": 1,
+      "unnecessary_continuation_causes": {
+        "critic_judgment": 1
+      },
+      "unnecessary_continuations": 1
+    },
+    "own": {
+      "attempted": 19,
+      "clarifications": 5,
+      "complete_cases": 10,
+      "completed": 19,
+      "cost_usd": 0.078611,
+      "errors": {},
+      "input_tokens": 54626,
+      "missing_fact_cases": 9,
+      "output_tokens": 4797,
+      "premature_approval_causes": {
+        "distractor_accepted": 3
+      },
+      "premature_approvals": 3,
+      "unnecessary_continuation_causes": {},
+      "unnecessary_continuations": 0
+    }
+  },
+  "manifest": {
+    "cases_sha256": "860d582783349b4bedee01c9284d40d7ae7216b5eebc2c22e1a410c281c137ea",
+    "code": {
+      "commit": "42bdabd61be6d74839d3915b83685113892e28d5",
+      "dirty": true
+    },
+    "critic_prompt_sha256": "3a96f07e1e01b11d7032f3ddfdf114652edd6e18c8356d5bc19c202fd0d3e847",
+    "distractors": 7,
+    "provider": {
+      "allow_paid": true,
+      "budget_usd": 0.5,
+      "input_usd_per_million": 1.0,
+      "max_output_tokens": 2048,
+      "model": "claude-haiku-4-5-20251001",
+      "output_usd_per_million": 5.0,
+      "timeout_seconds": 60.0
+    },
+    "requested_facts_addendum_sha256": "919310d633abed3a36eb3f056ec607245ee406e00aed967c5272f7e328f3da33",
+    "seed": 0
+  },
+  "not_measured": [
+    "retrieval_gap: evidence is fixed per case",
+    "generator_omission: no answer is generated",
+    "human_agreement: fixture labels are AI-proposed"
+  ],
+  "stopped_early": true
+}

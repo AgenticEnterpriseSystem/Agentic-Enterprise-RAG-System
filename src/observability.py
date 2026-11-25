@@ -71,10 +71,14 @@ _COMMON_ERROR_NAMES = frozenset({
     'FrozenContextError', 'OtherError',
 })
 _PROGRESS_REQUEST_FIELDS = ('status', 'http_status_code', 'worker_status', 'started_at', 'completed_at',
-                            'duration_ms', 'rounds', 'error_code', 'error_type', 'usage')
+                            'duration_ms', 'rounds', 'dropped_event_count', 'error_code', 'error_type', 'usage')
+# Counts only: the page explains why a run continued (how much a search
+# returned, how much evidence was kept, what the critic decided) without any
+# question or evidence text.
 _PROGRESS_STAGE_FIELDS = ('sequence', 'stage', 'event', 'status', 'round_number', 'duration_ms',
                           'reason_code', 'stop_reason', 'sufficient', 'error_code', 'error_type',
-                          'returned_count', 'unique_document_count', 'selected_document_count')
+                          'returned_count', 'unique_document_count', 'selected_document_count',
+                          'selected_documents', 'excluded_documents')
 _CURRENT: ContextVar[RequestObservation | None] = ContextVar('rag_request_observation', default=None)
 
 

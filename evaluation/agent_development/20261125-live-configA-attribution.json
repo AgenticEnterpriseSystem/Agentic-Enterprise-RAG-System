@@ -1,0 +1,55 @@
+{
+  "agent_cost_usd": 0.3238,
+  "answers_citing_a_reference": {
+    "graded": {
+      "correct": 5,
+      "partly": 2
+    },
+    "total": 8
+  },
+  "clarifications": {
+    "reference_never_retrieved": 3,
+    "reference_shown_to_critic": 4,
+    "total": 7
+  },
+  "code_commit": "42bdabd",
+  "config": "A (app as released)",
+  "correct_by_stage": {
+    "reference_cited": 5
+  },
+  "free_retrieval_check": {
+    "all_references_in_top5": 11,
+    "any_in_top10": 17,
+    "any_reference_in_top5": 15,
+    "never_in_top10": 8
+  },
+  "grades": {
+    "correct": 5,
+    "partly": 4,
+    "wrong": 8
+  },
+  "grading_cost_usd": 0.02,
+  "median_seconds": 15.5,
+  "model": "claude-haiku-4-5-20251001",
+  "not_measured": [
+    "human review of grades and critic decisions",
+    "whether the 4 clarifications with the reference shown were answerable from the shown passage"
+  ],
+  "outcomes": {
+    "budget": 1,
+    "clarification": 7,
+    "sufficient": 17
+  },
+  "partly_by_stage": {
+    "reference_cited": 2,
+    "reference_never_retrieved": 1,
+    "retrieved_but_not_in_critic_context": 1
+  },
+  "questions": 25,
+  "run": "20261125-configA",
+  "wrong_by_stage": {
+    "reference_never_retrieved": 4,
+    "retrieved_but_not_in_critic_context": 1,
+    "shown_but_other_document_used": 3
+  }
+}

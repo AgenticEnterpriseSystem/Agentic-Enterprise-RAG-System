@@ -1,0 +1,107 @@
+{
+  "split": "development",
+  "questions": 282,
+  "top_k_per_query": 5,
+  "rewrite_cost_usd": null,
+  "rewrite_cached": 282,
+  "seconds_per_question": {
+    "original": 0.55,
+    "regex": 0.89,
+    "rewrite": 2.02
+  },
+  "retrieval": "hybrid",
+  "arms": {
+    "original": {
+      "questions": 282,
+      "any@5": 199,
+      "all@5": 165,
+      "recall@5": 0.6408,
+      "any@8": 199,
+      "all@8": 165,
+      "recall@8": 0.6408,
+      "any@10": 199,
+      "all@10": 165,
+      "recall@10": 0.6408,
+      "pool_any": 199,
+      "mean_pool_docs": 5.0,
+      "by_type_any@5": {
+        "basic": 77,
+        "completeness": 10,
+        "conflicting_info": 12,
+        "constrained": 18,
+        "intra_document_reasoning": 23,
+        "miscellaneous": 11,
+        "project_related": 24,
+        "semantic": 24
+      }
+    },
+    "regex": {
+      "questions": 282,
+      "any@5": 182,
+      "all@5": 147,
+      "recall@5": 0.5739,
+      "any@8": 192,
+      "all@8": 159,
+      "recall@8": 0.6196,
+      "any@10": 200,
+      "all@10": 166,
+      "recall@10": 0.6466,
+      "pool_any": 200,
+      "mean_pool_docs": 8.2,
+      "paired_recall@5": {
+        "improved": 2,
+        "worsened": 30,
+        "unchanged": 250
+      },
+      "by_type_any@5": {
+        "basic": 68,
+        "completeness": 9,
+        "conflicting_info": 12,
+        "constrained": 17,
+        "intra_document_reasoning": 23,
+        "miscellaneous": 11,
+        "project_related": 23,
+        "semantic": 19
+      }
+    },
+    "rewrite": {
+      "questions": 282,
+      "any@5": 196,
+      "all@5": 165,
+      "recall@5": 0.6321,
+      "any@8": 203,
+      "all@8": 174,
+      "recall@8": 0.6667,
+      "any@10": 206,
+      "all@10": 178,
+      "recall@10": 0.6819,
+      "pool_any": 216,
+      "mean_pool_docs": 14.3,
+      "paired_recall@5": {
+        "improved": 17,
+        "worsened": 19,
+        "unchanged": 246
+      },
+      "by_type_any@5": {
+        "basic": 74,
+        "completeness": 11,
+        "conflicting_info": 12,
+        "constrained": 18,
+        "intra_document_reasoning": 23,
+        "miscellaneous": 12,
+        "project_related": 24,
+        "semantic": 22
+      }
+    },
+    "by_type_counts": {
+      "basic": 105,
+      "completeness": 12,
+      "conflicting_info": 12,
+      "constrained": 18,
+      "intra_document_reasoning": 24,
+      "miscellaneous": 12,
+      "project_related": 24,
+      "semantic": 75
+    }
+  }
+}

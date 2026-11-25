@@ -81,6 +81,18 @@ def test_fixture_extends_development_cases_without_changing_them():
     assert set(original) <= {c.id for c in cases}
 
 
+def test_matching_source_rule_is_appended_and_keeps_the_native_checklist():
+    from src.agents.search_critic import MATCHING_SOURCE_RULE
+    provider = ScriptedNative(lambda p: assessment(p, {'Retention': 'supported'}))
+    decision, _ = EvidenceCritic(provider, matching_source=True).assess(case(RETENTION).request())
+    call = provider.calls[0]
+    assert call['system'] == SYSTEM_PROMPT + MATCHING_SOURCE_RULE
+    assert 'facts' in call['schema']['properties'] and decision.sufficient is True
+    off = ScriptedNative(lambda p: assessment(p, {'Retention': 'supported'}))
+    EvidenceCritic(off).assess(case(RETENTION).request())
+    assert off.calls[0]['system'] == SYSTEM_PROMPT
+
+
 def test_without_checklist_the_deployed_request_is_unchanged():
     provider = ScriptedNative(lambda p: assessment(p, {'Retention': 'supported'}))
     EvidenceCritic(provider).assess(case(RETENTION).request())
@@ -207,7 +219,58 @@ def test_cli_dry_run_makes_no_model_calls(capsys, monkeypatch):
     assert main([]) == 0
     plan = json.loads(capsys.readouterr().out)
     assert plan == {'ready': True, 'paid_calls': False, 'cases': 20, 'conditions': ['own', 'given'],
-                    'planned_model_calls': 40, 'missing_fact_cases': 9, 'complete_cases': 11}
+                    'distractors': 0, 'matching_source': False, 'subject_gate': False, 'planned_model_calls': 40,
+                    'missing_fact_cases': 9, 'complete_cases': 11}
+    assert main(['--distractors', '7', '--matching-source']) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert (plan['distractors'], plan['matching_source']) == (7, True)
+    with pytest.raises(SystemExit):
+        main(['--distractors', '20'])
+
+
+def test_distractors_are_other_cases_passages_and_identical_across_conditions():
+    cases = load_cases(FIXTURES / 'critic_coverage_cases.json')
+    target = next(c for c in cases if c.id == 'wrong_role_signer')
+    extra = critic_coverage.distractors_for(cases, target, 7)
+    assert len(extra) == 7 and target not in extra and len({c.id for c in extra}) == 7
+    assert extra == critic_coverage.distractors_for(cases, target, 7)
+    assert extra != critic_coverage.distractors_for(cases, target, 7, seed=1)
+    request = target.request(extra)
+    assert len(request.evidence) == 8 and request.evidence[0].chunk.doc_id == target.id
+    assert {e.chunk.doc_id for e in request.evidence} <= request.user.allowed_doc_ids
+    with pytest.raises(ValueError):
+        target.request((target,))
+    with pytest.raises(ValueError):
+        critic_coverage.distractors_for(cases, target, len(cases))
+
+
+def test_run_passes_the_same_distractors_to_both_conditions():
+    seen = []
+    def script(payload):
+        seen.append(tuple(e['citation_id'] for e in payload['evidence']))
+        return assessment(payload, {'Retention': 'supported'})
+    cases = tuple(case(RETENTION, case_id=f'c{i}') for i in range(4))
+    outcomes, _ = run(EvidenceCritic(ScriptedNative(script)), cases, distractors=2)
+    assert len(outcomes) == 8 and all(len(ids) == 3 for ids in seen)
+    assert all(seen[i] == seen[i + 1] for i in range(0, 8, 2))  # own and given see identical evidence
+    assert all(ids[0].startswith(f'c{i // 2}:') for i, ids in enumerate(seen))
+
+
+def test_premature_approval_citing_a_distractor_is_attributed():
+    cases = (case(RETENTION, PAYER_MISSING, case_id='target'), case(RETENTION, PAYER_PRESENT, case_id='other'))
+    extra = critic_coverage.distractors_for(cases, cases[0], 1)
+    other_cid = extra[0].passage().citation_id
+    approved = CriticDecision(sufficient=True, confidence=0, reason='scripted', facts=(
+        FactAssessment(fact='Retention', status='supported', citation_ids=(cases[0].passage().citation_id,)),
+        FactAssessment(fact='Payer', status='supported', citation_ids=(other_cid,))))
+    distractor_ids = frozenset(d.id for d in extra)
+    outcome = classify(cases[0], 'own', approved, distractor_ids)
+    assert (outcome.action, outcome.causes) == ('approve', ('distractor_accepted',))
+    same_doc = approved.model_copy(update={'facts': (approved.facts[0], approved.facts[1].model_copy(
+        update={'citation_ids': (cases[0].passage().citation_id,)}))})
+    assert classify(cases[0], 'own', same_doc, distractor_ids).causes == ('critic_judgment',)
+    # Without distractors a foreign citation is still the critic's own judgment error.
+    assert classify(cases[0], 'own', approved).causes == ('critic_judgment',)
 
 
 @pytest.mark.parametrize('extra', [[], ['--model', 'm'], ['--model', 'm', '--budget-usd', '1',

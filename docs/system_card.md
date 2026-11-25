@@ -97,7 +97,7 @@ The frontend stores no answers, evidence or passwords in local or session storag
 | Idle transaction | 15 s (library default 5 s) | `RAG_DB_IDLE_TRANSACTION_TIMEOUT_MS` |
 | SQL statement / lock wait | 5 s / at most 2 s | Database settings |
 
-Live mode needs explicit enablement, a model key and positive prices and budgets. Tokens are counted and worst-case cost reserved before generation. SDK retries are off. Spend counters reset on restart and are not invoices. An HTTP timeout does not cancel its running worker.
+Live mode needs explicit enablement, a model key and positive prices and budgets. Tokens are counted and worst-case cost reserved before generation, then settled to the actual cost after each reply so the spending cap tracks real spend. SDK retries are off. Spend counters reset on restart and are not invoices. An HTTP timeout does not cancel its running worker.
 
 The reviewed Docker setup publishes HTTP only on host loopback and no PostgreSQL port. The app runs as a non-root user with read-only data, index and model files and a restricted non-owner database role; a separate role does imports, migrations and account work. Validated resource limits: 6 GiB / 2 CPUs for the app, 384 MiB / 1 CPU for PostgreSQL. Local HTTP uses an explicit cookie exception. Public HTTPS and SSO are outside the validated deployment.
 
@@ -129,7 +129,7 @@ Health and readiness endpoints show whether the service is alive and ready. Admi
 - **Evidence is incomplete.** A useful fact can fall outside the selected or cropped passage. Unknown dates cannot prove freshness.
 - **No chat memory or streaming.** Clarification needs a new complete question.
 - **Permissions are local.** No enterprise ACL import or folder inheritance. Synthetic tests do not validate a real organization.
-- **Operations are local.** Fresh teammate setup, load tests, public hosting, distributed admission and automatic retention are not established.
+- **Operations are local.** Fresh setup on another computer, load tests, public hosting, distributed admission and automatic retention are not established.
 
 ## Open work
 

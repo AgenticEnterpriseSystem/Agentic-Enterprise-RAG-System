@@ -824,8 +824,12 @@ footer {
   font-weight: 600;
 }
 .progress-round,
-.progress-duration {
+.progress-duration,
+.progress-detail {
   color: #6b7a62;
+}
+.progress-detail {
+  flex-basis: 100%;
 }
 .progress-running .progress-state {
   color: #56734c;

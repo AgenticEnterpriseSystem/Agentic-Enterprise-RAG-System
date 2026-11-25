@@ -61,7 +61,7 @@ Verified:
 Not verified:
 
 - A controlled 5-versus-8 document quality comparison.
-- A passing remote CI run. CI is configured to run Python tests, build the frontend and run a tiny Docker fixture with real accounts. The fixture does not show full-corpus performance or a fresh teammate install.
+- A passing remote CI run. CI is configured to run Python tests, build the frontend and run a tiny Docker fixture with real accounts. The fixture does not show full-corpus performance or a fresh install on another computer.
 
 See [Current status](STATUS.md) for limits and remaining work.
 
@@ -423,6 +423,84 @@ The private packets are shared separately, not in a fresh checkout. The code has
 The deployed critic writes its own fact checklist in each call, and sufficiency means "nothing on that list is unresolved". A requested fact it leaves off the list therefore cannot block approval. `EvidenceCritic.assess(..., requested_facts=...)` accepts a fixed checklist instead: the model must return exactly those labels, and an omitted or renamed label counts as unresolved. Without `requested_facts`, the request and decision are unchanged.
 
 `python -m src.evaluation.critic_coverage` runs the critic on [20 synthetic cases](../tests/fixtures/critic_coverage_cases.json) under two conditions on identical evidence: `own` (deployed behavior) and `given` (annotated checklist). It reports both error directions, **premature approvals** (stopping while a requested fact is missing) and **unnecessary continuations** (searching again or asking for clarification when every fact is present), and attributes each error to a cause: `planning_omission`, `critic_judgment`, `over_asking` or `checklist_noncompliance`. Evidence is fixed and nothing is generated, so retrieval gaps and generator omissions are excluded by construction rather than measured. Labels are AI-proposed, not human, and none of the cases are calibration or final-split questions. Without `--live` it validates the fixtures and prints the planned call count; `--live` needs an explicit model, budget and token prices, refuses to overwrite an earlier output, stops at the first provider failure and saves aggregate counts only.
+
+`--distractors K` adds K passages from other cases to each case's evidence (the same K for both conditions, chosen with `--seed`), so the critic judges a context the size of a real eight-document run instead of one clean passage. The other cases describe the same synthetic company, so the added passages are near misses: other services' retention or payer terms, another document's signer. A premature approval whose citation points at one of them is attributed to `distractor_accepted`. The case passage always comes first, so passage order is not measured. The dry run reports the distractor count; a live run records it in the manifest.
+
+**Result, November 25, 2026, 7 distractors** (same prompt, cases, model and prices as November 20; 38 calls, $0.155; [aggregate file](../evaluation/agent_development/20261125-critic-coverage-distractors7.json)). The run stopped at case 19 of 20, so counts cover 19 cases. The stop was the provider's own spending cap, not an API failure: it reserves the worst-case cost of every call and never settles it to the real cost, so 38 calls reserved the whole $0.50 while real spend was $0.155 (the same defect as red-team finding F1; replaying the "failed" call succeeded).
+
+| | `own` checklist | `given` checklist |
+| --- | --- | --- |
+| Premature approvals | **3 of 9** (all `distractor_accepted`) | 1 of 8 (`distractor_accepted`) |
+| Unnecessary continuations | 0 of 10 | 1 of 9 (critic judgment) |
+| Rejected critic output | 0 of 19 | 1 of 19 (`missing_claims`) |
+
+On one clean passage the critic never approved early; with seven near-miss passages it approved 3 of 9 missing-fact cases, each time citing another subject's passage as the requested fact. A fixed checklist cut that to 1 of 8. This is the first fixture evidence for the live observation that wrong answers come from similar documents, and it points at the critic's subject matching rather than at planning alone. Nine missing-fact cases is a small sample; the cause labels are code-derived from citations, not human review.
+
+**Result, November 25, 2026, 7 distractors plus the matching-source rule** (`--matching-source`, the `hira/testing` prompt rule ported verbatim; 38 calls, $0.159; [aggregate file](../evaluation/agent_development/20261125-critic-coverage-distractors7-matching-source.json)). Same reservation-cap stop at case 19.
+
+| | `own` checklist | `given` checklist |
+| --- | --- | --- |
+| Premature approvals | 4 of 8 (3 `distractor_accepted`, 1 critic judgment) | 2 of 8 (`distractor_accepted`) |
+| Unnecessary continuations | 0 of 10 | 1 of 9 |
+| Rejected critic output | 1 of 19 (`invalid_schema`) | 1 of 19 (`invalid_schema`) |
+
+The rule did not reduce distractor approvals on these cases and added two schema rejections, so it is not adopted here. The rule stays available behind the flag for Hira's live comparison, where it was written for longer real excerpts.
+
+**Result, November 25, 2026, 7 distractors plus the subject gate** (`--subject-gate`, `RAG_SUBJECT_GATE`: a code check that a supported fact's cited passage names an identifier from the question, otherwise the fact is marked missing and the agent is told to search for that subject; 40 calls, $0.165, all 20 cases completed; [aggregate file](../evaluation/agent_development/20261125-critic-coverage-distractors7-subject-gate.json)): own checklist 2 of 8 premature approvals, given checklist 3 of 9, both `distractor_accepted`; 0 and 1 unnecessary continuations. No better than without the gate (3 of 9 and 1 of 8), and the swing in the `given` arm between two runs of identical settings shows the run-to-run noise on nine cases is about two approvals. The gate's reach is the limit, not its logic: only 4 of the 20 fixture questions and 11 of the 25 live questions name their subject with an identifier the regex can see, and in `wrong_role_signer` the distractor names the same company. The live look-alike cases describe their subject in prose ("the new predictive headroom autoscaler"). The next version of the gate should use the subject phrases the rewrite model already extracts in round one, which costs no extra call.
+
+### Where live answers go wrong, by stage
+
+**November 25, 2026, 25 development questions, adaptive mode, app settings as released** (`hira/testing`'s `time_agent.py --config A`, run on this branch's runtime; Haiku 4.5; agent $0.324, judge $0.020; [aggregate file](../evaluation/agent_development/20261125-live-configA-attribution.json)). Outcomes: 17 answered, 7 clarifications, 1 budget stop; median 15.5 s per question on a laptop CPU. Machine grades: 5 correct, 4 partly, 8 wrong. Each wrong answer was traced to the stage where the reference document was lost:
+
+| Stage | Wrong answers |
+| --- | ---: |
+| Reference never retrieved by any search | 4 |
+| Retrieved, but dropped before the critic saw it | 1 |
+| Shown to the critic, which approved another document instead | 3 |
+
+Every answer that cited a reference document was correct or partly correct (7 of 7). A separate no-model check of the same 25 questions found a reference document in the top 5 for only 15, and in the top 10 for 17; search itself took 0.6 s median outside Docker. Of the 7 clarifications, 3 followed searches that never found the reference (a reasonable stop) and 4 had the reference in the critic's context (candidate unnecessary continuations, not yet reviewed). So the first-order problem is retrieval, and the second is the critic approving a look-alike when the right document is missing or beside it. Grades are a model judge's, not human review.
+
+### Pre-retrieval query rewriting
+
+`python -m src.evaluation.rewrite_retrieval` measures, with no critic or answer step, whether rewriting the question before the first search puts more reference documents in reach. Each question is searched with the app's five results per query under three arms and the lists are fused by reciprocal rank fusion: `original` (the question alone, as the app does), `regex` (plus one model-free anchors query), and `rewrite` (plus the model's two or three variants in document wording and its anchors, one Haiku call per question, cached). The agent-side option is `RAG_QUERY_REWRITE=true`, which installs the same rewrite as the first-round router ([the router](../src/agents/routing.py), [the rewriter](../src/retrieval/query_rewrite.py)); later rounds still follow critic feedback. Off by default.
+
+**Result, November 25, 2026, 282 scored development questions** (`claude-haiku-4-5-20251001`, 282 rewrite calls, $0.249; [aggregate file](../evaluation/agent_development/20261125-rewrite-retrieval.json)):
+
+| Arm | Any reference in top 5 | in top 8 | in top 10 | Reference anywhere in the pool | Pool size | Seconds per question |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| original | 199 | 199 | 199 | 199 | 5.0 | 0.55 |
+| regex anchors | 182 | 192 | 200 | 200 | 8.2 | 0.89 |
+| **rewrite** | 196 | 203 | **206** | **216** | 14.3 | 2.02 |
+
+Rewriting puts the reference document in the candidate pool for 17 more questions (76.6% versus 70.6%) and raises Recall@10 from 0.641 to 0.682, but the gain thins out as the fused list is cut: +7 at ten documents, +4 at the agent's eight-document cap, none at five (17 questions improved, 19 worsened on Recall@5). This matches published production experience that fusion recall is "largely neutralized after re-ranking and truncation". It did not help semantic (reworded) questions at the top-5 cut (24 to 22 of 75). Model-free regex anchors hurt everywhere: noisy anchors dilute the fusion. Whether the agent benefits therefore depends on its own evidence selector keeping the extra documents, which is what the live comparison below measures. Rewrite cost is about $0.0009 and 1.5 s per question.
+
+**Live comparison, November 25, 2026, same 25 development questions and settings as the stage attribution above, with `RAG_QUERY_REWRITE=true`** (agent $0.326, judge $0.014; [aggregate file](../evaluation/agent_development/20261125-live-configA-rewrite-attribution.json)). Every question ran four searches in round 1 instead of one.
+
+| | Released (1 search) | With rewrite (4 searches) |
+| --- | ---: | ---: |
+| Correct / partly / wrong | 5 / 4 / 8 | 5 / 3 / 5 |
+| Clarification / insufficient / budget | 7 / 0 / 1 | 9 / 2 / 1 |
+| Reference found by some search | 17 | 19 |
+| Reference in the critic's context | 15 | 15 |
+| Wrong answers that cited a look-alike while the reference was shown | 3 | 0 |
+| Wrong answers whose reference was retrieved but dropped before the critic | 1 | 2 |
+| Median seconds / cost per question | 15.5 s / $0.013 | 20.7 s / $0.013 |
+
+Wrong answers fell from 8 to 5 and the look-alike approvals disappeared, at the same cost and about five seconds more latency. Correct answers did not rise: the two extra reference documents the fan-out found were dropped by the eight-document selection before the critic saw them, and the agent asked for clarification more often (one previously correct answer, `qst_0328`, became a clarification with the reference in view). On this sample the rewrite trades wrong answers for abstentions rather than for correct ones; the next bottleneck is selection, not search. Single run, 25 questions, judge grades; run-to-run variation is about one or two answers.
+
+**Rewrite plus a ten-document cap** (`RAG_EVIDENCE_DOC_LIMIT=10`, same 25 questions, agent $0.330, judge $0.015; [aggregate file](../evaluation/agent_development/20261125-live-configA-rewrite-10docs-attribution.json)): 5 correct, 4 partly, 5 wrong, 8 clarifications; median 17.3 s. The reference reached the critic in 15 of 25 runs, exactly as with the eight-document cap, and the same two retrieved references (`qst_0064`, `qst_0087`) were still dropped. The document cap is therefore not what cuts them: the 24,000-character context holds about eight 3,000-character passages whatever the cap says. Raising the cap alone is ruled out; the character budget (and the 16,000-token run budget that would have to grow with it) is the next thing to test. In both rewrite runs, every clarification followed a critic decision that offered follow-up queries the agent never ran: with two rounds, the second round goes to reading more of a named document, and the run then stops at the round limit. A third round, or searching and reading in the same round, is the untested fix.
+
+**Bundle: rewrite + 48,000-character context + 32,000-token budget + 3 rounds** (same 25 questions; agent $0.664, judge $0.023; [aggregate file](../evaluation/agent_development/20261125-live-bundle-attribution.json)). The API key ran out of credits after question 18; the last 7 ran separately after a top-up with identical settings, and all 25 were graded together.
+
+| | Released | Rewrite only | Bundle |
+| --- | ---: | ---: | ---: |
+| Correct / partly / wrong | 5 / 4 / 8 | 5 / 3 / 5 | **8** / 2 / **9** |
+| Clarification / insufficient or budget | 7 / 1 | 9 / 3 | 3 / 3 |
+| Reference in the critic's context | 15 | 15 | 17 |
+| Wrong answers with the reference in view | 3 | 0 | 5 |
+| Median seconds / cost per question | 15.5 s / $0.013 | 20.7 s / $0.013 | 20 s / $0.027 |
+
+The larger context did what it was meant to: both previously dropped references reached the critic, two partly-correct answers became fully correct, and clarifications fell to three (two of them questions no search ever found). Correct answers rose from 5 to 8, the first movement on that number today. But the same larger context put more look-alike passages in view, and the critic approved five answers that used a similar document instead of the reference it could see; wrong answers rose from 5 to 9. The third round added nothing: none of the four questions that reached it ended with a newly found reference. Cost per question doubled. So the two levers pull against each other: more evidence in view raises both correct answers and look-alike approvals. The next step is the combination this run points at, the larger context with a subject-match gate on critic approval, tested in the distractor harness before any live run, and rounds back to two.
 
 **Result, November 19, 2026** (`claude-haiku-4-5-20251001`, 40 calls, $0.119; [aggregate file](../evaluation/agent_development/20261119-critic-coverage.json)):
 

@@ -1,0 +1,28 @@
+{
+  "agent_cost_usd": 0.3304,
+  "compared_to": {
+    "baseline": "20261125-live-configA-attribution.json",
+    "rewrite_8docs": "20261125-live-configA-rewrite-attribution.json"
+  },
+  "config": "A + RAG_QUERY_REWRITE=true + RAG_EVIDENCE_DOC_LIMIT=10",
+  "grades": {
+    "correct": 5,
+    "partly": 4,
+    "wrong": 5
+  },
+  "median_seconds": 17.3,
+  "outcomes": {
+    "budget": 1,
+    "clarification": 8,
+    "no_new_evidence": 2,
+    "sufficient": 14
+  },
+  "questions": 25,
+  "reference_found_by_any_search": 19,
+  "reference_shown_to_critic": 15,
+  "run": "20261125-configA-rewrite-10docs",
+  "wrong_by_stage": {
+    "never_retrieved": 3,
+    "not_in_critic_context": 2
+  }
+}

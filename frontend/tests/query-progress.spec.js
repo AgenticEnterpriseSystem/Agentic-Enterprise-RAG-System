@@ -30,6 +30,7 @@ test("rows appear while running, a running row completes with a duration and the
   await expect(search).toContainText("Round 1");
   await expect(search).toContainText("Done");
   await expect(search).toContainText("1.2s");
+  await expect(search).toContainText("5 results, 3 documents");
   await expect(page.locator(".loading [aria-live='polite']")).toHaveCount(1);
   await expect(page.locator(".loading ol")).not.toHaveAttribute("aria-live", /.+/);
   const details = page.locator("details.progress-details");
@@ -37,10 +38,22 @@ test("rows appear while running, a running row completes with a duration and the
   await expect(details).not.toHaveAttribute("open", "");
   await details.locator("summary").click();
   await expect(details.locator("li", { hasText: "Write answer" })).toContainText("Done");
+  await expect(details.locator("li", { hasText: "Select evidence" })).toContainText("3 documents kept");
+  await expect(details.locator("li", { hasText: "Check evidence" })).toContainText("Sufficient");
   await expect(details).toContainText("Evidence judged sufficient");
+  await expect(details).not.toContainText("not recorded");
   await expect(details.locator("li", { hasText: "Check document access" })).toHaveCount(1);
   await expect(details.locator("li", { hasText: /^agent/ })).toHaveCount(0);
   await expect(page.locator(".loading")).toHaveCount(0);
+});
+
+test("a truncated stage list says so", async ({ page, request }) => {
+  await configure(request, { scriptedProgress: { droppedEvents: 4 } });
+  await signInAndAsk(page, "Show a long run");
+  const details = page.locator("details.progress-details");
+  await expect(details).toBeVisible({ timeout: 10_000 });
+  await details.locator("summary").click();
+  await expect(details).toContainText("Some steps were not recorded");
 });
 
 test("a failed stage shows Failed with its error code", async ({ page, request }) => {

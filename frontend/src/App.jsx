@@ -202,7 +202,7 @@ function App() {
     setRequestId("");
     setResult(null);
     setSelected("");
-    setProgress({ stages: [], outcome: "", unavailable: false });
+    setProgress({ stages: [], request: null, outcome: "", unavailable: false });
     setElapsedMs(0);
     // The browser cannot know the server's request id until the response
     // returns, so it supplies a correlation token for polling.
@@ -221,7 +221,8 @@ function App() {
         const body = await response.json();
         if (!current()) return;
         failures = 0;
-        setProgress((previous) => ({ ...previous, stages: Array.isArray(body.stages) ? body.stages : [], unavailable: false }));
+        setProgress((previous) => ({ ...previous, stages: Array.isArray(body.stages) ? body.stages : [],
+          request: body.request && typeof body.request === "object" ? body.request : null, unavailable: false }));
       } catch {
         if (!current() || controller.signal.aborted) return;
         if (++failures >= 3) {

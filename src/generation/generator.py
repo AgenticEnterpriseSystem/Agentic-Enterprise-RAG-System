@@ -402,6 +402,11 @@ class AnthropicProvider:
             input_tokens * config.input_usd_per_million
             + output_tokens * config.output_usd_per_million
         ) / 1_000_000
+        # Settle the worst-case reservation to the actual cost (ported from hira/testing),
+        # so unused output allowance does not count against the provider's spending cap.
+        # Unsettled reservations let one user exhaust the shared cap at a fraction of real
+        # spend (red-team finding F1) and stopped the Nov 25 critic runs at 31% of their cap.
+        self.reserved_usd += cost - reservation
         if allowance:
             allowance.consume(tokens=input_tokens + output_tokens, cost_usd=cost,
                               seconds=time.monotonic() - began)

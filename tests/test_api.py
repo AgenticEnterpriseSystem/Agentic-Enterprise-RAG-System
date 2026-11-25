@@ -236,8 +236,10 @@ def test_shared_spending_reservations_reject_next_generation_without_paid_calls(
         second = client.post('/api/query', json={'question': 'policy'})
         assert second.status_code == 429
         assert second.json()['trace']['stop_reason'] == 'budget'
-        assert messages.created == 1 and provider.reserved_usd == pytest.approx(.0002)
-        assert client.get('/api/ready').json()['budget_remaining_usd'] == pytest.approx(.0001)
+        # The first call's worst-case reservation settles to its real cost (110 tokens at $1/M);
+        # the second call's worst-case reservation (200 tokens) still cannot fit the remaining cap.
+        assert messages.created == 1 and provider.reserved_usd == pytest.approx(.00011)
+        assert client.get('/api/ready').json()['budget_remaining_usd'] == pytest.approx(.00019)
 
 
 def test_agent_rejects_scope_violation_before_critic_or_generator():

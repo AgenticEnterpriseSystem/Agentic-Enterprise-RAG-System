@@ -431,6 +431,10 @@ class GenerationRequest(Contract):
     user: UserContext
     evidence: tuple[GroundedEvidence | Evidence, ...] = ()
     frozen_evidence_sha256: Sha256 | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Subject phrases the first-round rewrite extracted from the question (codenames,
+    # customers, the system a question is about). Used only by the critic's subject
+    # gate; not part of any model payload.
+    subject_anchors: tuple[Identifier, ...] = Field(default=(), max_length=8)
 
     @model_validator(mode="after")
     def authorized(self):

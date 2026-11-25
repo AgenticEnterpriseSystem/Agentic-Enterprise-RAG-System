@@ -84,6 +84,7 @@ class SearchAgent:
         retained = {}
         last_context = None
         initial_ids = set()
+        subject_anchors = ()
         config = self.config
         round_number = 1
 
@@ -295,6 +296,8 @@ class SearchAgent:
                 else:
                     route, usage = model_call(self.router.route, request, feedback, self.tools)
                 record("route", began, query=route.reason, usage=usage)
+                if round_number == 1 and route.subject_anchors:
+                    subject_anchors = tuple(route.subject_anchors)
                 if exhausted():
                     return finish("budget", "Search budget reached.")
                 if route.limitation:
@@ -387,7 +390,7 @@ class SearchAgent:
                     initial_ids.update(e.citation_id for e in new_evidence)
                 context_order = new_evidence + context_order
                 context = GenerationRequest(question=request.query, user=request.user,
-                                            evidence=tuple(context_order))
+                                            evidence=tuple(context_order), subject_anchors=subject_anchors)
                 if config.evidence_doc_limit is None:
                     selected = (perform(select_agent_context, context, config.max_context_chars, initial_ids, tuple(retained.values()))
                                 if round_number > 1 else perform(select_context, context, config.max_context_chars))
@@ -418,7 +421,8 @@ class SearchAgent:
                     # Keep earlier rounds' newest-first ordering and the existing
                     # final-round pool, including exact previously supported text.
                     pool = tuple(evidence.values()) if round_number == config.max_rounds else tuple(context_order)
-                    critic_pool = GenerationRequest(question=request.query, user=request.user, evidence=pool)
+                    critic_pool = GenerationRequest(question=request.query, user=request.user, evidence=pool,
+                                                    subject_anchors=subject_anchors)
                     context = (shared_context(critic_pool, critic_limit) if config.evidence_doc_limit is not None
                         else critic_pool.model_copy(update={"evidence": tuple(perform(select_agent_context,
                             critic_pool, critic_limit, initial_ids, tuple(retained.values())))}))

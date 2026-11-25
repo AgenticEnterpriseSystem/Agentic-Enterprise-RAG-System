@@ -162,6 +162,12 @@ class WebSettings(RetrievalSettings):
     max_rounds: int = Field(default=2, ge=1, le=5)
     top_k: int = Field(default=5, ge=1, le=20)
     evidence_doc_limit: Literal[5, 8, 10] = 8
+    # Experiment option (RAG_QUERY_REWRITE=true): one model call before the first
+    # search adds 2-3 variants and an anchors query. Off keeps the released behavior.
+    query_rewrite: bool = False
+    # Experiment option (RAG_SUBJECT_GATE=true): a supported fact must cite a passage
+    # that names the question's subject; otherwise the agent searches for it.
+    subject_gate: bool = False
     observability_admin_user_ids: tuple[str, ...] = ()
 
     @field_validator('allowed_sources', 'allowed_origins', 'observability_admin_user_ids', mode='before')
@@ -286,9 +292,14 @@ class Runtime:
         generation = GenerationConfig(max_context_chars=settings.max_context_chars, retries=0)
         output_limit = (provider.config.max_output_tokens if provider is not None and isinstance(provider, AnthropicProvider)
                         else settings.model_max_output_tokens)
+        router = None
+        if settings.query_rewrite and provider is not None:
+            from src.agents.routing import RewritingRouter
+            from src.retrieval.query_rewrite import QueryRewriter
+            router = RewritingRouter(QueryRewriter(provider))
         self.agent = (SearchAgent(retriever, EvidenceCritic(provider, generation,
-                max_output_tokens=settings.critic_max_output_tokens),
-            GroundedGenerator(provider, generation), config=AgentConfig(
+                max_output_tokens=settings.critic_max_output_tokens, subject_gate=settings.subject_gate),
+            GroundedGenerator(provider, generation), router=router, config=AgentConfig(
                 max_rounds=settings.max_rounds, max_context_chars=settings.max_context_chars,
                 evidence_doc_limit=settings.evidence_doc_limit,
                 critic_max_output_tokens=settings.critic_max_output_tokens,

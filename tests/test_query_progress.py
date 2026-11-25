@@ -15,10 +15,11 @@ from src.observability import Recorder, bind_progress, observation_context, span
 from tests.test_api import settings, wait_ready
 
 PROGRESS_REQUEST_KEYS = {'status', 'http_status_code', 'worker_status', 'started_at', 'completed_at',
-                         'duration_ms', 'rounds', 'error_code', 'error_type', 'usage'}
+                         'duration_ms', 'rounds', 'dropped_event_count', 'error_code', 'error_type', 'usage'}
 PROGRESS_STAGE_KEYS = {'sequence', 'stage', 'event', 'status', 'round_number', 'duration_ms',
                        'reason_code', 'stop_reason', 'sufficient', 'error_code', 'error_type',
-                       'returned_count', 'unique_document_count', 'selected_document_count'}
+                       'returned_count', 'unique_document_count', 'selected_document_count',
+                       'selected_documents', 'excluded_documents'}
 
 
 def recorder(**kwargs):
@@ -43,6 +44,36 @@ def test_bind_then_read_returns_only_allow_listed_fields():
     assert 'request_id' not in result['request'] and 'run_id' not in result['request']
     # Uppercase form of the same UUID resolves identically.
     assert rec.progress(token.upper(), 'user-1')['stages'] == result['stages']
+
+
+def test_stage_counts_and_critic_decision_are_exposed_without_text():
+    rec, token = recorder(), str(uuid4())
+    observation = rec.start_request()
+    with observation_context(observation):
+        bind_progress(token, 'user-1')
+        observation.emit('text_search', 'end', status='ok', round_number=1, returned_count=5,
+                         unique_document_count=3, query='PRIVATE_QUESTION_TEXT')
+        observation.emit('context_select', 'end', status='ok', round_number=1, selected_documents=3,
+                         excluded_documents=2, cropped_passages=1, evidence_sha256='abc')
+        observation.emit('critic', 'end', status='ok', round_number=1, sufficient=False,
+                         reason_code='read_more', input_tokens=900)
+    stages = {s['stage']: s for s in rec.progress(token, 'user-1')['stages']}
+    assert stages['text_search']['returned_count'] == 5 and stages['text_search']['unique_document_count'] == 3
+    assert stages['context_select']['selected_documents'] == 3 and stages['context_select']['excluded_documents'] == 2
+    assert stages['critic']['sufficient'] is False and stages['critic']['reason_code'] == 'read_more'
+    assert 'PRIVATE_QUESTION_TEXT' not in str(stages) and 'cropped_passages' not in stages['context_select']
+    assert 'input_tokens' not in stages['critic'] and 'evidence_sha256' not in stages['context_select']
+
+
+def test_dropped_event_count_is_reported_when_the_per_request_bound_is_hit():
+    rec, token = recorder(max_events_per_request=3), str(uuid4())
+    observation = rec.start_request()  # The http start takes the first of three slots.
+    with observation_context(observation):
+        bind_progress(token, 'user-1')
+        for _ in range(4):
+            observation.emit('text_search', 'end', status='ok', round_number=1)
+    result = rec.progress(token, 'user-1')
+    assert len(result['stages']) == 3 and result['request']['dropped_event_count'] == 2
 
 
 @pytest.mark.parametrize('owner,asked,found', [

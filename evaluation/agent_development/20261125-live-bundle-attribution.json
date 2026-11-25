@@ -1,0 +1,53 @@
+{
+  "agent_cost_usd": 0.6635,
+  "baseline": {
+    "clarifications": 7,
+    "grades": {
+      "correct": 5,
+      "partly": 4,
+      "wrong": 8
+    }
+  },
+  "config": "A + RAG_QUERY_REWRITE=true + RAG_MAX_CONTEXT_CHARS=48000 + RAG_MAX_TOKENS=32000 + RAG_MAX_ROUNDS=3",
+  "correct_by_stage": {
+    "reference_cited_but_wrong": 8
+  },
+  "critic_rounds": {
+    "1": 15,
+    "2": 6,
+    "3": 4
+  },
+  "grades": {
+    "correct": 8,
+    "partly": 2,
+    "wrong": 9
+  },
+  "grading_cost_usd": 0.023,
+  "max_seconds": 48.6,
+  "median_seconds": 20.3,
+  "outcomes": {
+    "budget": 2,
+    "clarification": 3,
+    "no_new_evidence": 1,
+    "sufficient": 19
+  },
+  "questions": 25,
+  "reference_cited": 10,
+  "reference_found_by_any_search": 19,
+  "reference_shown_to_critic": 17,
+  "rewrite_only": {
+    "clarifications": 9,
+    "grades": {
+      "correct": 5,
+      "partly": 3,
+      "wrong": 5
+    }
+  },
+  "run": "20261125-bundle (+part2 rerun of 7 after credit top-up)",
+  "wrong_by_stage": {
+    "never_retrieved": 3,
+    "not_in_critic_context": 1,
+    "reference_cited_but_wrong": 1,
+    "shown_other_doc_used": 4
+  }
+}

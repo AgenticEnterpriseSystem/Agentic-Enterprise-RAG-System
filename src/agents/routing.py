@@ -21,6 +21,7 @@ class Route(Contract):
     source_types: tuple[str, ...] = ()
     tool_calls: tuple[ToolCall, ...] = Field(default=(), max_length=4)
     limitation: str | None = None
+    subject_anchors: tuple[str, ...] = Field(default=(), max_length=8)
 
 
 @dataclass(frozen=True)
@@ -118,3 +119,32 @@ class ModelRouter:
                               "filter_fields": spec.filter_fields} for name, spec in tools.items()},
         }, Route)
         return route, usage
+
+
+class RewritingRouter:
+    """TextRouter plus one pre-retrieval rewrite in the first round.
+
+    Round 1 has no critic feedback, so the plain router searches the question
+    verbatim once. This router spends one bounded model call to add 2-3 variants
+    in document wording and an exact-anchors query, up to the Route limit. Later
+    rounds delegate to TextRouter unchanged, so critic feedback still drives
+    follow-up searches. A failed rewrite falls back to the verbatim question.
+    """
+
+    def __init__(self, rewriter, *, fallback=None):
+        self.rewriter = rewriter
+        self.fallback = fallback or TextRouter()
+
+    def route(self, request, feedback, tools):
+        if feedback is not None:
+            return self.fallback.route(request, feedback, tools)
+        from src.retrieval.query_rewrite import expand_queries
+        try:
+            rewrite, usage = self.rewriter.rewrite(request.query)
+        except (AgentError, ValueError) as error:
+            usage = getattr(error, 'usage', None) or Usage(estimated_cost_usd=0)
+            return Route(reason="Initial text search (rewrite unavailable).",
+                         text_queries=(request.query,), source_types=request.source_types), usage
+        return Route(reason="Initial text search with rewritten variants.",
+                     text_queries=expand_queries(request.query, rewrite),
+                     source_types=request.source_types, subject_anchors=rewrite.anchors[:8]), usage

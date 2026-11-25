@@ -209,6 +209,23 @@ def test_anthropic_budget_reservation_and_sdk_mapping():
     assert messages.created == 1
 
 
+def test_reservation_settles_to_actual_cost_so_the_cap_reflects_real_spend():
+    # Worst case per call is 100 input + 100 output tokens at $1/$2 per million: $0.0003.
+    # Real cost is 100 input + 10 output: $0.00012. Two unsettled reservations ($0.0006)
+    # would exceed a $0.0005 cap; settled, the second call fits and the cap reflects spend.
+    messages = Messages()
+    provider = AnthropicProvider(AnthropicConfig(model="explicit-model", allow_paid=True,
+        budget_usd=0.0005, input_usd_per_million=1, output_usd_per_million=2, max_output_tokens=100),
+        client=SimpleNamespace(messages=messages))
+    provider.complete("system", "prompt")
+    assert provider.reserved_usd == pytest.approx(0.00012)
+    provider.complete("system", "prompt")
+    assert messages.created == 2 and provider.reserved_usd == pytest.approx(0.00024)
+    with pytest.raises(ProviderError):  # A third worst-case reservation ($0.00054) exceeds the cap.
+        provider.complete("system", "prompt")
+    assert messages.created == 2
+
+
 def test_native_structured_output_is_counted_and_uses_the_same_spending_cap():
     class StructuredMessages(Messages):
         def __init__(self):

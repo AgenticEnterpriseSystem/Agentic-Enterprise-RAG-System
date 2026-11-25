@@ -59,8 +59,9 @@ const progressTimeline = [
   { stage: "policy.register", round: null, start: 0, end: 0 },
   { stage: "agent", round: null, start: 0, end: 2600 },
   { stage: "route", round: 1, start: 0, end: 300 },
-  { stage: "text_search", round: 1, start: 300, end: 1500 },
-  { stage: "critic", round: 1, start: 1500, end: 2200 },
+  { stage: "text_search", round: 1, start: 300, end: 1500, fields: { returned_count: 5, unique_document_count: 3 } },
+  { stage: "context_select", round: 1, start: 1500, end: 1550, fields: { selected_documents: 3, excluded_documents: 0 } },
+  { stage: "critic", round: 1, start: 1550, end: 2200, fields: { sufficient: true, reason_code: "sufficient" } },
   { stage: "generate", round: null, start: 2200, end: 2600 },
 ];
 const progressTotalMs = 2600;
@@ -75,12 +76,13 @@ function progressBody(entry) {
     stages.push(failed
       ? { sequence: sequence++, event: "error", status: "error", error_code: "provider_error", error_type: "ProviderError",
           duration_ms: item.end - item.start, ...base }
-      : { sequence: sequence++, event: "end", status: "ok", duration_ms: item.end - item.start, ...base });
+      : { sequence: sequence++, event: "end", status: "ok", duration_ms: item.end - item.start, ...base, ...(item.fields || {}) });
   }
   const done = elapsed >= progressTotalMs || !entry.script;
   return { request: { status: done ? "ok" : "in_progress", http_status_code: done ? 200 : null,
       worker_status: done ? "ok" : "running", started_at: new Date(entry.startedAt).toISOString(),
-      completed_at: done ? new Date().toISOString() : null, duration_ms: elapsed, rounds: 1, error_code: null,
+      completed_at: done ? new Date().toISOString() : null, duration_ms: elapsed, rounds: 1,
+      dropped_event_count: entry.script?.droppedEvents || 0, error_code: null,
       error_type: null, usage: { input_tokens: null, output_tokens: null, api_calls: null, estimated_cost_usd: null } },
     stages };
 }

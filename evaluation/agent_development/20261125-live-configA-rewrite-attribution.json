@@ -1,0 +1,35 @@
+{
+  "agent_cost_usd": 0.3262,
+  "baseline_grades": {
+    "correct": 5,
+    "partly": 4,
+    "wrong": 8
+  },
+  "baseline_reference_found": 17,
+  "baseline_reference_shown": 15,
+  "baseline_run": "20261125-configA",
+  "code_commit": "42bdabd+uncommitted",
+  "config": "A + RAG_QUERY_REWRITE=true",
+  "grades": {
+    "correct": 5,
+    "partly": 3,
+    "wrong": 5
+  },
+  "median_seconds": 20.7,
+  "model": "claude-haiku-4-5-20251001",
+  "outcomes": {
+    "budget": 1,
+    "clarification": 9,
+    "no_new_evidence": 2,
+    "sufficient": 13
+  },
+  "questions": 25,
+  "reference_found_by_any_search": 19,
+  "reference_shown_to_critic": 15,
+  "run": "20261125-configA-rewrite",
+  "searches_per_question": 4,
+  "wrong_by_stage": {
+    "never_retrieved": 3,
+    "not_in_critic_context": 2
+  }
+}
