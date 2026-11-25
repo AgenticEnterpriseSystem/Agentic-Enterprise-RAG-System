@@ -1,0 +1,31 @@
+{
+  "agent_cost_usd": 0.6475,
+  "config": "A + RAG_QUERY_REWRITE + RAG_SUBJECT_GATE (rewrite anchors) + 48k ctx + 40k tokens + 2 rounds",
+  "critic_rounds": {
+    "1": 17,
+    "2": 8
+  },
+  "grades": {
+    "correct": 7,
+    "partly": 3,
+    "wrong": 7
+  },
+  "median_seconds": 17.9,
+  "outcomes": {
+    "clarification": 3,
+    "error": 1,
+    "no_new_evidence": 1,
+    "round_limit": 3,
+    "sufficient": 17
+  },
+  "questions": 25,
+  "reference_cited": 12,
+  "reference_found_by_any_search": 19,
+  "reference_shown_to_critic": 17,
+  "run": "20261125-phase1",
+  "wrong_by_stage": {
+    "never_retrieved": 2,
+    "not_in_critic_context": 1,
+    "shown_other_doc_used": 4
+  }
+}
