@@ -150,11 +150,17 @@ A and 4 are their 70-question runs restricted to these 50 (`grade_answers.py --c
 | **10: 32,000 tokens, 5 documents** | **40** | 20 | 12 | **32** | **8** | 8 | 0 | 2 | 28 | **$0.97** |
 | 3: read-more up to 6,000 | 35 | 17 | 9 | 26 | 9 | 10 | 4 | 1 | 24 | $0.68 |
 | 11: 4 + matching-source rule | 37 | 19 | 9 | 28 | 9 | 12 | 0 | 1 | 29 | $1.22 |
+| **12: real 6,000-character excerpts, 5 documents + fixes** | **44** | **27** | 8 | **35** | 9 | 6 | 0 | **0** | **32** | $1.28 |
 
 - 5 documents lost nothing measurable against 8 and cost 20% less.
 - Read-more ran on about a quarter of questions in every run (no run ever made a second search);
   a larger read-more changed nothing (identical answers to A).
 - The matching-source rule showed no gain in three separate tests (runs 6/7, 11); dropped.
+- Run 12 (the first run in which the critic really saw 6,000-character excerpts) gave the most
+  correct (27 vs 20 for run 10 and 17 for A) and useful answers, with wrong answers equal to A's,
+  no errors, and the most answers citing a reference document. It costs 2.6 cents per question
+  (run 10: 1.9, A: 1.35). With the larger allowance two questions made follow-up searches for the
+  first time; `qst_0305` took 146 s, over the app's 120-second limit.
 
 Remaining errors: the critic's reply cut off at 2,048 tokens (`qst_0445` in every configuration,
 `qst_0212`), an answer cut off at 1,024 tokens (`qst_0445` in run 10), a critic fact without
@@ -164,5 +170,5 @@ claims (`qst_0305`). These are what the reliability fixes address.
 
 | Step | Run | Questions |
 |---|---|---|
-| Do real 6,000-character excerpts help on top of more documents? | 12 vs 10 | the same first 50 (`--count 145 --start 95`) |
-| Confirm the winner | A2 vs 10b or 12 | 50 unseen (`--count 215 --start 165`) |
+| Do real 6,000-character excerpts help on top of more documents? | 12 vs 10: **yes** (done) | the same first 50 (`--count 145 --start 95`) |
+| Confirm the winner | A2 vs 12 | 50 unseen (`--count 215 --start 165`) |
