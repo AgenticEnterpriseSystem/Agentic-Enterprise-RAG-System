@@ -180,6 +180,7 @@ def main():
         short = {"correct": "OK", "partly": "part", "wrong": "WRONG", "clarification": "clar",
                  "insufficient": "-", "error": "err", "ungraded": "?"}
         ids = list(dict.fromkeys(r["question_id"] for _, _, records, _ in runs for r in records))
+        print("\n* = the answer cited at least one reference document")
         print(f"\n{'question':12} " + " ".join(f"{label[:10]:>10}" for label, *_ in runs))
         for qid in ids:
             cells = []
@@ -187,7 +188,8 @@ def main():
                 record = next((r for r in records if r["question_id"] == qid), None)
                 kind = (None if record is None
                         else outcome(record) or grades.get(answer_key(record), {}).get("verdict", "ungraded"))
-                cells.append(short.get(kind, "") if kind else "")
+                cited = record is not None and record.get("status") == "answered" and record.get("references_cited", 0) > 0
+                cells.append((short.get(kind, "") + ("*" if cited else "")) if kind else "")
             print(f"{qid:12} " + " ".join(f"{cell:>10}" for cell in cells))
 
 

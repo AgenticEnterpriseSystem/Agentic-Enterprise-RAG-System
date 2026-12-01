@@ -14,6 +14,7 @@ combination can be run on the same questions with the same code. **Every default
 | `RAG_CLARIFICATION` | true | `false`: an ambiguous question keeps searching / ends as insufficient instead of asking the user |
 | `RAG_MATCHING_SOURCE` | false | `true`: adds a rule to the checklist critic: a passage about a similar but *different* customer, incident, project or design never supports a fact |
 | Spending reservation | — | Bug fix from `hira/dev`: each call's worst-case reservation is settled to its actual cost, so long runs no longer hit the spending cap early |
+| `RAG_REPAIR_CRITIC_OUTPUT` | **true** (a fix, on in every run) | Bug fix: a critic reply over its format limits (more than 2 claims or 6 citations per fact, an empty field) is trimmed instead of rejected. With 6,000-character excerpts `main` rejected 1–2 replies per 25 questions and ended those questions as errors |
 
 Settings that `main` already had are used as they are: `RAG_EVIDENCE_DOC_LIMIT` (5/8/10),
 `RAG_MODEL_MAX_OUTPUT_TOKENS`, `RAG_MAX_TOKENS`, `RAG_MAX_CONTEXT_CHARS`.
@@ -87,15 +88,29 @@ Each run writes `.cache/agent-timing/<time>-config-<run>/results.json` and `grad
 
 ## Results
 
-To be filled in as runs finish.
+### Phase 1: 25 fresh questions (`--count 95 --start 70`), 2026-11-30
 
-| Run | Answered | Correct | Partly | Wrong | Clarification | Insufficient | Error | Median time | Cost |
-|---|---|---|---|---|---|---|---|---|---|
-| A | | | | | | | | | |
-| B | | | | | | | | | |
-| 1 | | | | | | | | | |
-| 2 | | | | | | | | | |
-| 3 | | | | | | | | | |
-| 4 | | | | | | | | | |
-| 5 | | | | | | | | | |
-| 6 | | | | | | | | | |
+Graded by the model judge. "Useful" = correct + partly correct. Runs before the critic-repair fix.
+
+| Run | Answered | Correct | Partly | Useful | Wrong | Clarification | Insufficient | Error | Median time | Cost |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A: `main` | 17 | 5 | 4 | 9 | 8 | 7 | 1 | 0 | 31.0 s | $0.32 |
+| 6: + matching-source rule | 16 | 6 | 4 | 10 | 6 | 7 | 2 | 0 | 26.1 s | $0.33 |
+| 4: + 6,000-character excerpts | 18 | 8 | 5 | 13 | 5 | 5 | 1 | 1 | 29.9 s | $0.57 |
+| 7: 6,000 + rule + 2,048 output | 18 | 9 | 3 | 12 | 6 | 4 | 1 | 2 | 28.0 s | $0.54 |
+
+Reading: longer excerpts were the only change with a sizeable effect (A to 4: 8 questions better,
+3 worse), which is still within what chance could produce on 25 questions. The rule's effect
+(A to 6) and the rule on top of longer excerpts (4 to 7) were within grading and model noise
+(the same answer to `qst_0280` was graded wrong twice and partly correct twice). The two errors
+were critic replies over the format limits; `qst_0003` failed this way in both long-excerpt runs
+and was correct in A and 6, which led to the repair fix.
+
+### Phase 1b: 70 untouched questions (`--count 165 --start 95`)
+
+A and 4 on the same 70 questions, with the repair fix, to confirm or reject the excerpt result.
+
+| Run | Answered | Correct | Partly | Useful | Wrong | Clarification | Insufficient | Error | Median time | Cost |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A: `main` | | | | | | | | | | |
+| 4: + 6,000-character excerpts | | | | | | | | | | |

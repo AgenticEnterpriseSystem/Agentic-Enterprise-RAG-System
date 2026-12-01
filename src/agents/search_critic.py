@@ -111,7 +111,58 @@ def _decision_error(usage, code, stop_reason=None):
                       provider_stop_reason=safe_reason)
 
 
-def structured_completion(provider, system, payload, schema, *, output_schema=None):
+_CLAIM_TEXT = ('statement', 'scope_reason')
+
+
+def repair_assessment(data):
+    """Bring an over-long critic checklist back within its format limits (hira/testing).
+
+    The provider's structured output does not enforce list lengths, so with long excerpts the
+    critic sometimes writes a third claim or a seventh citation and the whole reply used to be
+    rejected. Keeps the first items, fills empty text, and marks a "supported" fact with no
+    citation as missing. Returns the repaired data and the fixed rule names (no model text).
+    """
+    fixed = set()
+    if not isinstance(data, dict) or not isinstance(data.get('facts'), list):
+        return data, fixed
+    if len(data['facts']) > 10:
+        data['facts'], _ = data['facts'][:10], fixed.add('facts_over_10')
+    for fact in data['facts']:
+        if not isinstance(fact, dict):
+            continue
+        if isinstance(fact.get('fact'), str) and not fact['fact'].strip():
+            fact['fact'], _ = 'Requested fact', fixed.add('empty_text')
+        claims = fact.get('claims')
+        if isinstance(claims, list):
+            if len(claims) > 2:
+                # Prefer claims that answer the fact, keeping their order.
+                claims = sorted(claims, key=lambda c: not (isinstance(c, dict) and c.get('answers_requested_fact')))
+                fact['claims'], _ = claims[:2], fixed.add('claims_over_2')
+            for claim in fact['claims']:
+                for key in _CLAIM_TEXT:
+                    if isinstance(claim, dict) and isinstance(claim.get(key), str) and not claim[key].strip():
+                        claim[key], _ = '-', fixed.add('empty_text')
+        cited = fact.get('citation_ids')
+        if isinstance(cited, list) and len(cited) > 6:
+            fact['citation_ids'], _ = cited[:6], fixed.add('citations_over_6')
+        if fact.get('status') in ('supported', 'conflicting') and not fact.get('citation_ids'):
+            from_claims = [c['citation_id'] for c in fact.get('claims') or ()
+                           if isinstance(c, dict) and c.get('answers_requested_fact') and c.get('citation_id')]
+            if from_claims:
+                fact['citation_ids'] = list(dict.fromkeys(from_claims))[:6]
+            else:
+                fact['status'] = 'missing'
+            fixed.add('supported_without_citation')
+    if isinstance(data.get('read_more_doc_ids'), list) and len(data['read_more_doc_ids']) > 2:
+        data['read_more_doc_ids'], _ = data['read_more_doc_ids'][:2], fixed.add('read_more_over_2')
+    question = data.get('clarification_question')
+    if isinstance(question, str) and (len(question) > 500 or not question.strip()):
+        data['clarification_question'] = question[:500] if question.strip() else None
+        fixed.add('clarification_length')
+    return data, fixed
+
+
+def structured_completion(provider, system, payload, schema, *, output_schema=None, repair=None):
     try:
         assert_dispatch_current()
         structured = getattr(provider, 'complete_structured', None)
@@ -131,7 +182,17 @@ def structured_completion(provider, system, payload, schema, *, output_schema=No
     if result.truncated or stop_reason in {'max_tokens', 'model_context_window_exceeded'}:
         raise _decision_error(result.usage, 'truncated_output', stop_reason) from None
     try:
-        return schema.model_validate_json(json_response_text(result.text)), result.usage
+        try:
+            return schema.model_validate_json(json_response_text(result.text)), result.usage
+        except ValidationError:
+            if repair is None:
+                raise
+            data, fixed = repair(json.loads(json_response_text(result.text)))
+            if not fixed:
+                raise
+            value = schema.model_validate(data)
+            logging.getLogger(__name__).warning('Model decision repaired: %s', ','.join(sorted(fixed)))
+            return value, result.usage
     except ValidationError as exc:
         code = ('invalid_json' if any(error['type'] == 'json_invalid' for error in
             exc.errors(include_input=False, include_url=False)) else 'invalid_schema')
@@ -145,7 +206,7 @@ def structured_completion(provider, system, payload, schema, *, output_schema=No
 class EvidenceCritic:
     def __init__(self, provider: Provider, config: GenerationConfig | None = None,
                  *, system_prompt: str = SYSTEM_PROMPT, on_input=None, max_output_tokens: int = 2048,
-                 matching_source: bool = False):
+                 matching_source: bool = False, repair_output: bool = False):
         if type(max_output_tokens) is not int or not 1 <= max_output_tokens <= 8192:
             raise ValueError('Critic output token limit must be an integer from 1 to 8192')
         self.provider = provider
@@ -154,6 +215,7 @@ class EvidenceCritic:
         self.native_prompt = system_prompt == SYSTEM_PROMPT
         self.system_prompt = system_prompt + (MATCHING_SOURCE_RULE if matching_source else '')
         self.on_input = on_input
+        self.repair_output = repair_output
         self.max_output_tokens = max_output_tokens
 
     def assess(self, request: GenerationRequest) -> tuple[CriticDecision, Usage]:
@@ -205,6 +267,7 @@ class EvidenceCritic:
                 assessment, usage = structured_completion(
                     self.provider, self.system_prompt, json.loads(payload),
                     response_model, output_schema=output_schema,
+                    repair=repair_assessment if self.repair_output else None,
                 )
         finally:
             assert_dispatch_current(request.user)

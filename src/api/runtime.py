@@ -166,6 +166,7 @@ class WebSettings(RetrievalSettings):
     read_more_chars: int = Field(default=3000, ge=0, le=6000)  # 0 turns read-more off
     clarification: bool = True
     matching_source: bool = False
+    repair_critic_output: bool = True  # Keep an over-long critic checklist instead of failing
     observability_admin_user_ids: tuple[str, ...] = ()
 
     @field_validator('allowed_sources', 'allowed_origins', 'observability_admin_user_ids', mode='before')
@@ -291,7 +292,7 @@ class Runtime:
         output_limit = (provider.config.max_output_tokens if provider is not None and isinstance(provider, AnthropicProvider)
                         else settings.model_max_output_tokens)
         self.agent = (SearchAgent(retriever, EvidenceCritic(provider, generation,
-                max_output_tokens=settings.critic_max_output_tokens, matching_source=settings.matching_source),
+                max_output_tokens=settings.critic_max_output_tokens, matching_source=settings.matching_source, repair_output=settings.repair_critic_output),
             GroundedGenerator(provider, generation), config=AgentConfig(
                 max_rounds=settings.max_rounds, max_context_chars=settings.max_context_chars,
                 evidence_doc_limit=settings.evidence_doc_limit,
@@ -813,7 +814,7 @@ class AuthenticatedRuntime:
                     ('lookup', 'filter', 'count'), ('doc_id', 'native_key', 'status', 'priority', 'project_id'))}
                 agent = SearchAgent(bridge, EvidenceCritic(self.provider, generation, on_input=on_critic_input,
                         max_output_tokens=self.settings.critic_max_output_tokens,
-                        matching_source=self.settings.matching_source),
+                        matching_source=self.settings.matching_source, repair_output=self.settings.repair_critic_output),
                     GroundedGenerator(self.provider, generation, on_input=on_input), router=self.router,
                     tools=tools, config=AgentConfig(max_rounds=self.settings.max_rounds,
                         evidence_doc_limit=self.settings.evidence_doc_limit,

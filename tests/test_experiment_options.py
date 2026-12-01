@@ -122,3 +122,41 @@ def test_web_settings_read_the_experiment_options(monkeypatch):
     defaults = WebSettings()
     assert (defaults.passage_chars, defaults.read_more_chars, defaults.clarification,
             defaults.matching_source) == (None, 3000, True, False)
+
+
+def test_over_long_critic_reply_is_repaired_instead_of_rejected():
+    import json
+    from src.agents.search_critic import AgentError
+    from src.contracts import GenerationRequest
+    from src.generation.generator import Completion
+
+    item = hit(start=0, end=2000)
+    cid = item.citation_id
+    claim = {"citation_id": cid, "statement": "Limit is 10.", "scope_reason": "Same gateway.",
+             "answers_requested_fact": True}
+    reply = {"facts": [{"fact": "Limit", "claims": [claim, {**claim, "answers_requested_fact": False}, claim],
+                        "status": "supported", "citation_ids": [cid] * 8}],
+             "suggested_queries": [], "suggested_sources": [], "read_more_doc_ids": []}
+
+    class Provider:
+        supports_structured_output = True
+
+        def complete_structured(self, system, prompt, schema):
+            return Completion(json.dumps(reply), ZERO)
+
+    request = GenerationRequest(question="What is the gateway limit?", user=USER, evidence=(item,))
+    with pytest.raises(AgentError) as rejected:
+        EvidenceCritic(Provider()).assess(request)
+    assert rejected.value.code == "invalid_schema"  # main's behaviour
+    decision, _ = EvidenceCritic(Provider(), repair_output=True).assess(request)
+    (fact,) = decision.facts
+    assert decision.sufficient and fact.status == "supported" and len(fact.claims) == 2
+    assert all(c.answers_requested_fact for c in fact.claims) and fact.citation_ids == (cid,)
+
+
+def test_repair_marks_a_supported_fact_without_any_citation_missing():
+    from src.agents.search_critic import repair_assessment
+    data, fixed = repair_assessment({"facts": [{"fact": " ", "claims": [], "status": "supported",
+                                                "citation_ids": []}]})
+    assert data["facts"][0]["status"] == "missing" and data["facts"][0]["fact"] == "Requested fact"
+    assert fixed == {"supported_without_citation", "empty_text"}
