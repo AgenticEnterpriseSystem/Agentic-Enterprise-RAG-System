@@ -43,7 +43,7 @@ outside knowledge, and ignore citation markers, style and length.
 - wrong: the central claim contradicts or does not match the reference, or the answer is
   about a different customer, incident, project or design than the reference answer.
 
-Return one JSON object: {"verdict": "correct" | "partly" | "wrong", "reason": "<one sentence>"}."""
+Return one JSON object: {"verdict": "correct" | "partly" | "wrong", "reason": "<one sentence, at most 40 words>"}."""
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["verdict", "reason"],
           "properties": {"verdict": {"type": "string", "enum": list(VERDICTS)},
                          "reason": {"type": "string"}}}
@@ -70,19 +70,26 @@ def make_judge(budget_usd):
         sys.exit("Grading needs live-mode settings in .env: RAG_ALLOW_PAID=true, RAG_MODEL, "
                  "ANTHROPIC_API_KEY, RAG_INPUT_PRICE, RAG_OUTPUT_PRICE")
     return AnthropicProvider(AnthropicConfig(
-        model=settings.model, allow_paid=True, budget_usd=budget_usd, max_output_tokens=300,
+        model=settings.model, allow_paid=True, budget_usd=budget_usd, max_output_tokens=1000,
         input_usd_per_million=settings.input_price, output_usd_per_million=settings.output_price,
         timeout_seconds=60))
 
 
-def grade_one(judge, question, answer):
+def grade_one(judge, question, answer, attempts=2):
+    """The judge's verdict; a cut-off or malformed reply is retried once, then left ungraded."""
     prompt = json.dumps({"question": question["question"], "reference_answer": question["gold_answer"],
                          "generated_answer": answer})
-    completion = judge.complete_structured(JUDGE_PROMPT, prompt, SCHEMA)
-    value = json.loads(completion.text)
-    if value.get("verdict") not in VERDICTS:
-        raise ValueError(f"Judge returned {value!r}")
-    return value["verdict"], value.get("reason", ""), completion.usage.estimated_cost_usd or 0
+    spent = 0.0
+    for _ in range(attempts):
+        completion = judge.complete_structured(JUDGE_PROMPT, prompt, SCHEMA)
+        spent += completion.usage.estimated_cost_usd or 0
+        try:
+            value = json.loads(completion.text)
+        except ValueError:
+            continue
+        if isinstance(value, dict) and value.get("verdict") in VERDICTS:
+            return value["verdict"], value.get("reason", ""), spent
+    return "ungraded", "The judge's reply could not be read; re-run with --regrade.", spent
 
 
 def answer_key(record):
