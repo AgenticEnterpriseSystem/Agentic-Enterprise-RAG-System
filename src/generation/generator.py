@@ -402,6 +402,13 @@ class AnthropicProvider:
             input_tokens * config.input_usd_per_million
             + output_tokens * config.output_usd_per_million
         ) / 1_000_000
+        # Reconcile the worst-case reservation down to the real cost. The call
+        # reserved input + the full output limit up front; now that the real
+        # output size is known, return the unused remainder. Without this the
+        # provider-wide counter only ever climbs by the worst case and trips the
+        # spending cap far below actual spend, letting a few cheap queries deny
+        # generation to everyone until restart.
+        self.reserved_usd = max(0.0, self.reserved_usd - (reservation - cost))
         if allowance:
             allowance.consume(tokens=input_tokens + output_tokens, cost_usd=cost,
                               seconds=time.monotonic() - began)

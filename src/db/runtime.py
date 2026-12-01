@@ -68,7 +68,7 @@ class DatabaseSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False,
                               hide_input_in_errors=True)
     dsn: SecretStr
-    pool_size: Annotated[int, Field(strict=True, ge=1, le=4)] = 2
+    pool_size: Annotated[int, Field(strict=True, ge=1, le=4)] = 3
     pool_timeout_seconds: Annotated[float, Field(gt=0, le=30)] = 5
     connect_timeout_seconds: Annotated[int, Field(strict=True, ge=1, le=30)] = 5
     statement_timeout_ms: Annotated[int, Field(strict=True, ge=1, le=60000)] = 5000

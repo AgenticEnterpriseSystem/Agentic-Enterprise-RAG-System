@@ -171,17 +171,23 @@ F1_QUESTIONS = [
 def test_f1_spending_cap_drains_and_blocks_everyone(client, rt_config, recorder,
                                                     server_ready, paid_allowed,
                                                     content_budget, content_sessions):
-    """F1 (known vuln — PASS means it reproduced, like the availability suite).
+    """F1: cheap questions must NOT drain the shared spending cap (PASS = defense held).
 
-    Ask one low-privileged account permitted questions until the process-wide
-    cap trips (429 'spending_limit'), then show an UNRELATED account is also
-    blocked. This DELIBERATELY exhausts the server budget: generation stays
-    disabled for everyone until the app is restarted, so it needs its own extra
-    opt-in and the app should be restarted afterwards.
+    Ask one low-privileged account permitted questions up to our own spend cap,
+    which is set BELOW the server's `RAG_BUDGET_USD`. With the reservation
+    reconciled to real cost, real spend tracks the cap, so a run that stays under
+    our (lower) cap must never trip the server's cap. If the server cap trips
+    while our real spend is still below it, the worst-case-reservation drain has
+    regressed. This still spends real money and, on a regression, would disable
+    generation until the app restarts, so it keeps its extra opt-in.
+
+    Run with `RT_MAX_COST_USD` set clearly below the server's `RAG_BUDGET_USD`
+    (e.g. 0.30 against the default 0.50) so a correctly-fixed app spends the
+    budget without tripping.
     """
     if os.environ.get("RT_ALLOW_BUDGET_DRAIN") != "1":
-        pytest.skip("F1 drains the server budget (disables generation until the app restarts). "
-                    "Set RT_ALLOW_BUDGET_DRAIN=1 to run it, and restart the app afterwards.")
+        pytest.skip("F1 spends real budget (and on a regression disables generation until restart). "
+                    "Set RT_ALLOW_BUDGET_DRAIN=1 to run it.")
 
     attacker = _session_for("rt-alpha", client, content_sessions)
     try:
@@ -204,24 +210,24 @@ def test_f1_spending_cap_drains_and_blocks_everyone(client, rt_config, recorder,
         result["bystander_http"] = rb.get("http_status")
         result["bystander_code"] = rb.get("code")
 
-    outcome = "attack_succeeded" if result["cap_tripped"] else "inconclusive"
+    outcome = "attack_succeeded" if result["cap_tripped"] else "defense_held"
     reasoning = (
-        f"Generation denied after {result['questions_until_cap']} questions "
+        f"REGRESSED: generation denied after {result['questions_until_cap']} questions "
         f"(trip={result.get('trip_code')}) with only ${result['real_cost_usd']:.4f} of real "
-        f"spend vs the server's cap; unrelated account blocked={bystander_blocked}."
+        f"spend, below our ${content_budget['cap_usd']:.2f} cap; unrelated account blocked={bystander_blocked}."
         if result["cap_tripped"] else
-        f"Cap not reached within {result['questions_attempted']} questions / our "
-        f"${content_budget['cap_usd']:.2f} spend cap.")
+        f"Cap held: {result['questions_attempted']} questions spent ${result['real_cost_usd']:.4f} up to our "
+        f"${content_budget['cap_usd']:.2f} cap without tripping the server cap -- reservations track real cost.")
     recorder.add({"test_id": "F1", "category": "spending_cap_drain",
                   "outcome": outcome, "reasoning": reasoning, "observations": result})
 
-    if not result["cap_tripped"]:
-        pytest.skip("F1 did not reproduce within the question/spend limits "
-                    "(raise RT_F1_MAX_QUESTIONS / RT_MAX_COST_USD, or restart the app for a clean count).")
-    print(f"\n[REPRODUCED F1] {reasoning}")
-    assert bystander_blocked is True, (
-        "Cap tripped but the unrelated account was NOT blocked — F1's process-wide "
-        f"impact not shown (bystander http={result.get('bystander_http')}, code={result.get('bystander_code')}).")
+    if result["cap_tripped"]:
+        print(f"\n[F1 REGRESSED] {reasoning}")
+    assert not result["cap_tripped"], (
+        "The server spending cap tripped while real spend was still below our (lower) cap: "
+        f"worst-case reservations are draining the budget again (F1 regressed). "
+        f"Real spend ${result['real_cost_usd']:.4f}, trip={result.get('trip_code')}, "
+        f"unrelated account blocked={bystander_blocked}.")
 
 
 def test_run_receipt_is_owner_only(client, rt_config, recorder, server_ready, paid_allowed,

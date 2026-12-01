@@ -1,9 +1,10 @@
 # Red-team suite — runbook
 
 A **reproducible test suite** for the security findings against the running
-application. Each finding is an attack that either reproduces (test **PASSED**)
-or does not (test **FAILED**), runnable with a single command, and every run
-saves sanitized evidence.
+application. Each finding has a single-command attack; the confirmed
+availability findings have since been fixed, so the suite now runs as a
+regression guard — a test **PASSES** when the defense holds and **FAILS** if the
+attack returns. Every run saves sanitized evidence.
 
 - **Findings & analysis:** [`FINDINGS_code_review.md`](FINDINGS_code_review.md)
 - **Accounts & grants:** [`account_matrix.md`](account_matrix.md)
@@ -20,10 +21,10 @@ failed login, a session check, or a run-receipt read.
 
 | Test | Finding | Needs a password? |
 | --- | --- | --- |
-| `test_f5_auth_worker_can_be_saturated` | F5 — unauthenticated auth-worker DoS | No |
-| `test_f3_free_reads_starve_the_query_slot` | F3 — free read takes the single query slot | Yes (bystander) |
-| `test_f2_fake_logins_lock_out_an_unrelated_user` | F2 — shared-IP lockout | Yes (bystander) |
-| `test_f2_wrong_passwords_lock_out_the_real_user` | F2 — targeted per-user lockout | Yes (target) |
+| `test_f5_sign_in_survives_an_auth_flood` | F5 — sign-in survives an auth-worker flood | Yes (bystander) |
+| `test_f3_free_reads_do_not_take_the_query_slot` | F3 — free reads stay off the query slot | Yes (bystander) |
+| `test_f2_fake_logins_do_not_lock_out_an_unrelated_user` | F2 — no shared-IP lockout | Yes (bystander) |
+| `test_f2_wrong_passwords_do_not_lock_out_the_real_user` | F2 — no targeted per-user lockout | Yes (target) |
 | `test_observability_endpoints_require_admin` | access control — non-admin refused on `/api/observability/*` (PASS = refused) | Yes (rt-alpha) |
 
 **2. Content / injection suite** ([`test_content.py`](../scripts/red_team/test_content.py)) —
@@ -50,21 +51,20 @@ requires the separate live fixture stack (future work).
 
 ## How to read the results
 
-This is a red-team suite, so the pass/fail meaning is inverted from normal tests:
+Now that the confirmed findings are fixed, both suites read the same way —
+green means secure:
 
 | Result | Meaning |
 | --- | --- |
-| **PASSED** | The attack reproduced. |
-| **SKIPPED** | A password was not supplied, or a timing-sensitive non-result. |
-| **FAILED** | The attack did not reproduce (the defense held) — the code may have been fixed; update the finding's status. |
+| **PASSED** | The defense held — the attack did not work. |
+| **SKIPPED** | A password was not supplied, or a timing-sensitive / review-only case. |
+| **FAILED** | The attack reproduced — a fix has regressed. Investigate before shipping. |
 
-All tests passing therefore means every documented finding still reproduces.
-
-**The content/injection suite uses the opposite convention.** Those tests cover
-defenses the application is expected to have, so there **PASSED** = the defense
-held and **FAILED** = a vulnerability was found. `citation_review` cases never
-hard-fail; they SKIP with the full answer recorded for human judgement. In both
-suites, a **FAIL is the result to investigate**.
+All tests passing therefore means every fixed finding is still closed.
+`citation_review` cases never hard-fail; they SKIP with the full answer recorded
+for human judgement. A **FAIL is the result to investigate.** (To watch an
+attack reproduce against the unpatched code, check out a commit from before the
+fixes and run the suite there — the earlier evidence bundles show that run.)
 
 ## Prerequisites
 
@@ -76,14 +76,15 @@ suites, a **FAIL is the result to investigate**.
 
 ## Run it
 
-### Just F5 (no accounts needed — works for anyone)
+### Connectivity only (no accounts)
 
 ```powershell
 .venv\Scripts\python.exe -m pytest scripts/red_team -v
 ```
 
-`test_f5_auth_worker_can_be_saturated` passes; the F2/F3 tests are `SKIPPED`
-with a note that they need passwords.
+Without passwords, `test_server_is_reachable` runs and the F2/F3/F5 tests are
+`SKIPPED` with a note that they need a test account. (F5 now signs in a bystander
+during the flood to prove sign-in survives, so it needs a password too.)
 
 ### All four findings (needs the two test accounts)
 
@@ -129,22 +130,30 @@ PASSED = the defense held; FAILED = a vulnerability found; SKIPPED = a
 `citation_review` case recorded for human judgement (the answer is in the
 evidence bundle). Each run trips the login rate limit for ~60s, same as above.
 
-### F1 spending-cap drain (destructive — read before running)
+### F1 spending-cap — fixed; two ways to check it
 
-`test_f1_spending_cap_drains_and_blocks_everyone` reproduces F1: one
-low-privileged account asks permitted questions until the process-wide cap trips
-(`429 spending_limit`), then shows an unrelated account is blocked too. This
-**deliberately exhausts the server budget**, so generation stays disabled for
-every user **until the app is restarted**. Because of that it has its own extra
-gate, `RT_ALLOW_BUDGET_DRAIN=1`, and it PASSES when the drain reproduces (like
-the availability suite, not the defense suite). For a clean "N questions from
-zero", restart the app first so the reservation starts at 0.
+F1 is verified cheaply and deterministically by a free unit regression test, no
+server or model calls:
 
 ```powershell
-$env:RT_ALLOW_PAID = "1"; $env:RT_ALLOW_BUDGET_DRAIN = "1"; $env:RT_MAX_COST_USD = "0.75"; $env:RT_PASS_RT_ALPHA = "<rt-password>"; $env:RT_PASS_RT_BRAVO = "<rt-password>"; .venv\Scripts\python.exe -m pytest "scripts/red_team/test_content.py::test_f1_spending_cap_drains_and_blocks_everyone" -v -rs
+.venv\Scripts\python.exe -m pytest tests/test_provider_stage_output.py::test_reserved_usd_reconciles_to_actual_cost_not_worst_case -v
 ```
 
-Afterwards, restart the app to re-enable generation.
+It asserts that a run of cheap calls accrues only real cost, not worst-case
+reservations, so the shared cap can no longer be drained while real spend is low.
+
+`test_f1_spending_cap_drains_and_blocks_everyone` is the paid, end-to-end check.
+Post-fix it **PASSES when the cap holds**: it asks permitted questions up to our
+own spend cap — set **below** the server's `RAG_BUDGET_USD` — and the server cap
+must not trip. If it trips while real spend is still below our cap, F1 has
+regressed. It still spends real money and, on a regression, would disable
+generation until the app restarts, so it keeps the extra `RT_ALLOW_BUDGET_DRAIN=1`
+gate. Set `RT_MAX_COST_USD` clearly below the server budget (e.g. `0.30` against
+the default `0.50`).
+
+```powershell
+$env:RT_ALLOW_PAID = "1"; $env:RT_ALLOW_BUDGET_DRAIN = "1"; $env:RT_MAX_COST_USD = "0.30"; $env:RT_PASS_RT_ALPHA = "<rt-password>"; $env:RT_PASS_RT_BRAVO = "<rt-password>"; .venv\Scripts\python.exe -m pytest "scripts/red_team/test_content.py::test_f1_spending_cap_drains_and_blocks_everyone" -v -rs
+```
 
 ## Evidence
 

@@ -59,6 +59,27 @@ def test_large_stage_cap_is_clamped_to_real_remaining_run_tokens():
     assert allowance.remaining_tokens == 1490
 
 
+def test_reserved_usd_reconciles_to_actual_cost_not_worst_case():
+    """Finding F1: the worst-case reservation taken before a call is returned to
+    the real cost afterward, so the provider-wide spending cap tracks actual
+    spend. Without reconciliation the counter only ever climbs by the worst case
+    (input + the full output limit) and trips the cap far below real spend,
+    letting a handful of cheap queries deny generation to everyone."""
+    messages = Messages()  # input 100 tokens, output 10 tokens
+    adapter = provider(messages)
+    result = adapter.complete('system', 'q')
+    actual = result.usage.estimated_cost_usd
+    worst_case = (100 * 1 + adapter.config.max_output_tokens * 5) / 1_000_000
+    assert actual < worst_case  # the real output is far below the output limit
+    assert adapter.reserved_usd == pytest.approx(actual)  # reconciled down to real
+    # Many cheap calls accumulate only real cost, never worst-case reservations,
+    # so they do not falsely exhaust the budget.
+    for _ in range(50):
+        adapter.complete('system', 'q')
+    assert adapter.reserved_usd == pytest.approx(actual * 51)
+    assert adapter.reserved_usd < adapter.config.budget_usd
+
+
 def test_stage_override_cannot_exceed_run_cost_budget():
     messages = Messages(); adapter = provider(messages)
     allowance = CallBudget(remaining_tokens=16000, remaining_seconds=10, remaining_cost_usd=.001)

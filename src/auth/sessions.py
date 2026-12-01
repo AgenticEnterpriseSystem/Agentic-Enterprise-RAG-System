@@ -95,22 +95,39 @@ class _AttemptLimiter:
     def _bucket(self, previous, now):
         return (now, 0) if previous is None or now - previous[0] >= self.settings.throttle_window_seconds else previous
 
-    def attempt(self, login, ip, now):
+    def record_failure(self, login, ip, now):
+        """Count one FAILED sign-in and report whether the source is now throttled.
+
+        Only failures are counted, and the caller verifies the password BEFORE
+        consulting this, so a valid credential is never rejected. A flood of
+        wrong passwords (against one account, or many fake usernames from one
+        source) can therefore slow an attacker but can never lock out a
+        legitimate user -- neither the named account nor an unrelated user who
+        shares the attacker's address. Returns the retry-after seconds when a
+        window is now exhausted, else None.
+        """
         ip = ip if isinstance(ip, str) and 0 < len(ip) <= 128 else "unknown"
         with self.lock:
             global_bucket = self._bucket(self.global_bucket, now)
             login_bucket = self._bucket(self.logins.get(login), now)
             ip_bucket = self._bucket(self.ips.get(ip), now)
-            if (global_bucket[1] >= self.settings.global_attempts or login_bucket[1] >= self.settings.per_login_attempts
-                    or ip_bucket[1] >= self.settings.per_ip_attempts):
-                retry = max(1, math.ceil(self.settings.throttle_window_seconds - (now - global_bucket[0])))
-                raise AuthError("rate_limited", 429, "Too many sign-in attempts. Try again later.", retry_after=retry)
             self.global_bucket = global_bucket[0], global_bucket[1] + 1
             for mapping, key, bucket in ((self.logins, login, login_bucket), (self.ips, ip, ip_bucket)):
                 mapping[key] = bucket[0], bucket[1] + 1
                 mapping.move_to_end(key)
                 while len(mapping) > self.settings.throttle_capacity:
                     mapping.popitem(last=False)
+            exhausted = (self.global_bucket[1] >= self.settings.global_attempts
+                         or self.logins[login][1] >= self.settings.per_login_attempts
+                         or self.ips[ip][1] >= self.settings.per_ip_attempts)
+            if not exhausted:
+                return None
+            return max(1, math.ceil(self.settings.throttle_window_seconds - (now - global_bucket[0])))
+
+    def clear(self, login):
+        """A successful sign-in forgets that account's failed-attempt history."""
+        with self.lock:
+            self.logins.pop(login, None)
 
 
 class AuthService:
@@ -184,7 +201,7 @@ class AuthService:
             login, password = normalize_login(login), password_value(password)
         except AccountError:
             raise _invalid_credentials() from None
-        self.limiter.attempt(login, client_ip, self._now().timestamp())
+        now_ts = self._now().timestamp()
         with self._transaction() as connection:
             observed = connection.execute(sa.select(schema.users).where(schema.users.c.login == login)).mappings().one_or_none()
             observed = dict(observed) if observed is not None else None
@@ -194,7 +211,17 @@ class AuthService:
         except Exception:
             raise _unavailable() from None
         if not verified or observed is None or not observed["is_active"] or observed["account_kind"] != "human":
+            # Count the failure only now that we know it is one. A correct
+            # password is never gated by the limiter, so an attacker spraying
+            # wrong passwords (at one account or across many) can slow further
+            # attempts but can never lock a legitimate user out.
+            retry_after = self.limiter.record_failure(login, client_ip, now_ts)
+            if retry_after is not None:
+                raise AuthError("rate_limited", 429, "Too many sign-in attempts. Try again later.",
+                                retry_after=retry_after)
             raise _invalid_credentials()
+        # A valid credential always authenticates; forget any prior failures.
+        self.limiter.clear(login)
         raw, session_id = secrets.token_urlsafe(32), uuid4().hex
         csrf = _csrf(raw)
         users, sessions = schema.users, schema.sessions

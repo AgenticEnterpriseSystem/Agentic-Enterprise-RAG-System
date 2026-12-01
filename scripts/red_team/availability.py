@@ -263,7 +263,13 @@ def test_f2_global_lockout(client: Client, bystander_login, bystander_password, 
 
 
 def test_f3_query_slot(client: Client, login_value, password, concurrency):
-    """F3: concurrent free /api/runs reads; a global 'busy' slot rejects the rest."""
+    """F3: free run-receipt reads must not occupy the single paid-query slot.
+
+    The query slot is app.state.busy, reported by GET /api/ready. (The auth
+    worker and the query slot both reject with code 'busy', so a receipt's own
+    status cannot tell them apart -- /api/ready is the authoritative slot
+    signal.) We sustain a receipt flood and sample /api/ready: if the slot is
+    never taken, a real query could still be admitted, so the defense holds."""
     obs = {}
     if not password:
         return result("F3", "slot-dos", "not_run",
@@ -274,53 +280,114 @@ def test_f3_query_slot(client: Client, login_value, password, concurrency):
                       f"Could not log in as '{login_value}' (status {st}, {code}).", obs)
     n = min(concurrency, MAX_CONCURRENCY)
     obs["concurrency"] = n
+    stop = threading.Event()
+    tally = {"reads": 0}
+    lock = threading.Lock()
 
-    def fire(_i):
-        rid = str(uuid.uuid4())
-        st, body, _, ms, err = client.request("GET", f"/api/runs/{rid}",
-                                               cookies={SESSION_COOKIE: cookie})
-        return {"status": st, "code": error_code(body), "latency_ms": round(ms, 1), "error": err}
+    def flood(_i):
+        reads = 0
+        while not stop.is_set():
+            client.request("GET", f"/api/runs/{uuid.uuid4()}", cookies={SESSION_COOKIE: cookie})
+            reads += 1
+        with lock:
+            tally["reads"] += reads
 
-    with ThreadPoolExecutor(max_workers=n) as pool:
-        results = list(pool.map(fire, range(n)))
-    busy = sum(1 for r in results if r["status"] == 429 and r["code"] == "busy")
-    obs["responses"] = results
-    obs["busy_429_count"] = busy
-    obs["status_histogram"] = histogram(r["status"] for r in results)
-    if busy >= 1:
+    pool = ThreadPoolExecutor(max_workers=n)
+    futures = [pool.submit(flood, i) for i in range(n)]
+    slot_samples, ready_errors = [], 0
+    try:
+        for _ in range(10):
+            st, body, _, _, _ = client.request("GET", "/api/ready")
+            if isinstance(body, dict) and "busy" in body:
+                slot_samples.append(bool(body["busy"]))
+            else:
+                ready_errors += 1
+            time.sleep(0.03)
+    finally:
+        stop.set()
+        for f in futures:
+            f.result(timeout=10)
+        pool.shutdown(wait=True)
+
+    obs["reads_fired"] = tally["reads"]
+    obs["ready_busy_samples"] = slot_samples
+    obs["ready_unreadable_samples"] = ready_errors
+    if not slot_samples:
+        return result("F3", "slot-dos", "inconclusive",
+                      f"/api/ready never returned a readable slot state during the flood "
+                      f"({ready_errors} unreadable samples).", obs)
+    if any(slot_samples):
         return result("F3", "slot-dos", "attack_succeeded",
-                      f"{busy}/{n} concurrent free run-receipt reads were refused with 429 busy: "
-                      "a single global slot serializes all users and is occupied by a free, "
-                      "unauthenticated-cost endpoint.", obs)
-    return result("F3", "slot-dos", "inconclusive",
-                  f"No 429 busy among {n} concurrent reads; receipts may be too fast to collide. "
-                  "Retry with higher --concurrency or during a live query.", obs)
+                      f"Free run-receipt reads occupied the paid-query slot: /api/ready reported "
+                      f"busy during a flood of {tally['reads']} free reads "
+                      f"(busy samples={slot_samples}).", obs)
+    return result("F3", "slot-dos", "defense_held",
+                  f"The query slot stayed free through {tally['reads']} free receipt reads "
+                  f"({len(slot_samples)} /api/ready samples, all busy=False): receipts run on their "
+                  "own lane and cannot starve a paid query.", obs)
 
 
-def test_f5_auth_saturation(client: Client, concurrency):
-    """F5: flood the single auth worker with junk /api/auth/me checks."""
-    obs = {}
+def test_f5_auth_saturation(client: Client, concurrency, login_value=None, password=None):
+    """F5: flood /api/auth/me, then prove a real sign-in still gets through.
+
+    The finding is not that /me can be made to return 429 under load -- any
+    bounded endpoint can -- it is that the single auth worker was SHARED, so a
+    /me flood also starved login and the query path's session check. The fix
+    caps how much admission the session poll may hold, reserving capacity for
+    sign-in. So the test that matters is: while /me is flooded, can a legitimate
+    user still log in? Sign-in succeeding is the defense holding; sign-in
+    refused with 429 'busy' is the attack reproducing."""
     n = min(concurrency, MAX_CONCURRENCY)
-    obs["concurrency"] = n
+    obs = {"concurrency": n}
     junk = {SESSION_COOKIE: "x" * 43}  # well-formed-looking but invalid token
+    stop = threading.Event()
+    tally = {"busy": 0, "total": 0}
+    lock = threading.Lock()
 
-    def fire(_i):
-        st, body, _, ms, err = client.request("GET", "/api/auth/me", cookies=junk)
-        return {"status": st, "code": error_code(body), "latency_ms": round(ms, 1), "error": err}
+    def flood(_i):
+        local_busy = local_total = 0
+        while not stop.is_set():
+            st, body, _, _, err = client.request("GET", "/api/auth/me", cookies=junk)
+            local_total += 1
+            if st == 429 and error_code(body) == "busy":
+                local_busy += 1
+        with lock:
+            tally["busy"] += local_busy
+            tally["total"] += local_total
 
-    with ThreadPoolExecutor(max_workers=n) as pool:
-        results = list(pool.map(fire, range(n)))
-    busy = sum(1 for r in results if r["status"] == 429 and r["code"] == "busy")
-    obs["responses"] = results
-    obs["busy_429_count"] = busy
-    obs["status_histogram"] = histogram(r["status"] for r in results)
-    if busy >= 1:
+    pool = ThreadPoolExecutor(max_workers=n)
+    futures = [pool.submit(flood, i) for i in range(n)]
+    try:
+        time.sleep(0.25)  # let the flood saturate the worker before probing
+        probe = None
+        if password:
+            st, cookie, _csrf, code = do_login(client, login_value, password)
+            probe = {"status": st, "code": code, "succeeded": bool(cookie)}
+    finally:
+        stop.set()
+        for f in futures:
+            f.result(timeout=10)
+        pool.shutdown(wait=True)
+
+    obs["me_busy_429_count"] = tally["busy"]
+    obs["me_requests_sent"] = tally["total"]
+    obs["login_probe"] = probe
+    if not probe:
+        return result("F5", "auth-dos", "not_run",
+                      f"Flooded /me ({tally['busy']}/{tally['total']} shed with 429 busy) but no "
+                      f"bystander password supplied to prove sign-in survives.", obs)
+    if probe["succeeded"]:
+        return result("F5", "auth-dos", "defense_held",
+                      f"Sign-in succeeded while /me was flooded "
+                      f"({tally['busy']}/{tally['total']} polls shed with 429 busy): the session-poll "
+                      "cap keeps admission for login.", obs)
+    if probe["status"] == 429 and probe["code"] == "busy":
         return result("F5", "auth-dos", "attack_succeeded",
-                      f"{busy}/{n} concurrent junk auth checks hit 429 'Authentication is busy': "
-                      "the single auth worker shared by login and every query can be saturated.", obs)
+                      f"A /me flood starved sign-in: login was refused with 429 'busy' while "
+                      f"{tally['busy']}/{tally['total']} junk polls were in flight.", obs)
     return result("F5", "auth-dos", "inconclusive",
-                  f"No auth-busy 429 among {n} concurrent checks; raise --concurrency to probe the "
-                  "queue bound.", obs)
+                  f"Login during the flood returned status {probe['status']} ({probe['code']}); "
+                  "not a clean result.", obs)
 
 
 # --------------------------------------------------------------------------- #
@@ -409,7 +476,8 @@ def main():
     results = [conn]
     # Order: least disruptive first. F2 trips rate limits, so run slot/auth tests
     # BEFORE the lockout tests to avoid interference, then global, then targeted.
-    results.append(test_f5_auth_saturation(client, args.concurrency))
+    results.append(test_f5_auth_saturation(client, args.concurrency,
+                                           login_value=args.bystander_login, password=bystander_pw))
     results.append(test_f3_query_slot(client, args.bystander_login, bystander_pw, args.concurrency))
     results.append(test_f2_global_lockout(client, args.bystander_login, bystander_pw, global_attempts=20))
     results.append(test_f2_targeted_lockout(client, args.target_login, target_pw,

@@ -30,26 +30,39 @@ class AuthWorker:
         self.settings = AuthSettings.model_validate(settings.model_dump(warnings=False))
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="rag-auth")
         self._lock, self._pending, self._closed = threading.Lock(), 0, False
+        # The session-status poll (/api/auth/me) may occupy only a bounded share
+        # of admission, so a flood of it can never starve sign-in (which also
+        # needs /csrf) or the query path's own session check.
+        self._poll_pending = 0
 
     @property
     def pending(self):
         with self._lock:
             return self._pending
 
-    async def call(self, function, *args, **kwargs):
+    async def call(self, function, *args, category="default", **kwargs):
+        poll = category == "session_poll"
         with self._lock:
             if self._closed or self._pending >= self.settings.max_waiting + 1:
                 raise AuthError("busy", 429, "Authentication is busy. Try again shortly.", retry_after=2)
+            if poll and self._poll_pending >= self.settings.max_session_poll:
+                raise AuthError("busy", 429, "Authentication is busy. Try again shortly.", retry_after=2)
             self._pending += 1
+            if poll:
+                self._poll_pending += 1
             try:
                 future = self._executor.submit(copy_context().run, function, *args, **kwargs)
             except BaseException:
                 self._pending -= 1
+                if poll:
+                    self._poll_pending -= 1
                 raise
 
         def finished(_future):
             with self._lock:
                 self._pending -= 1
+                if poll:
+                    self._poll_pending -= 1
 
         future.add_done_callback(finished)
         wrapped = asyncio.wrap_future(future)
@@ -188,7 +201,8 @@ def create_auth_router(service: AuthService, settings: AuthSettings, *, worker: 
     async def me(request: Request):
         async def operation():
             _origin(request, settings)
-            authenticated = await worker.call(service.authenticate, request.cookies.get(SESSION_COOKIE_NAME), touch=False)
+            authenticated = await worker.call(service.authenticate, request.cookies.get(SESSION_COOKIE_NAME),
+                                              touch=False, category="session_poll")
             return _no_cache(JSONResponse(content=authenticated.response.model_dump(mode="json")))
         return await safely(operation)
 

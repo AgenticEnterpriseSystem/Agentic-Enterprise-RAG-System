@@ -49,6 +49,7 @@ class AuthSettings(Contract):
     absolute_seconds: Annotated[int, Field(strict=True, ge=1, le=604800)] = 28800
     bootstrap_seconds: Annotated[int, Field(strict=True, ge=1, le=900)] = 300
     max_waiting: Annotated[int, Field(strict=True, ge=0, le=32)] = 4
+    max_session_poll: Annotated[int, Field(strict=True, ge=1, le=32)] = 2
     worker_timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 10
     throttle_window_seconds: Annotated[int, Field(strict=True, ge=1, le=3600)] = 60
     per_login_attempts: Annotated[int, Field(strict=True, ge=1, le=10000)] = 5

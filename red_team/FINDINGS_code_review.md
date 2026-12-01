@@ -1,7 +1,18 @@
 # Code review: end-user attack surface
 
 **Method:** source review of the application code, with findings exercised end-to-end against a local deployment.
-**Status:** each item started as a hypothesis from the source review; several now have end-to-end evidence (see the status on each). No item is reported as confirmed beyond what its recorded evidence shows.
+**Status:** each item started as a hypothesis from the source review; several were then confirmed with end-to-end evidence. The four confirmed availability findings (F1, F2, F3, F5) have since been remediated in the application code and re-verified — each attack no longer reproduces. No item is reported as confirmed or fixed beyond what its recorded evidence shows.
+
+## Remediation summary
+
+| Finding | Fix (code) | Re-verification |
+| --- | --- | --- |
+| **F1** spending-cap drain | [generator.py](../src/generation/generator.py): the worst-case reservation taken before a call is reconciled down to the real cost afterward, so the shared cap tracks actual spend. | Deterministic regression test `test_reserved_usd_reconciles_to_actual_cost_not_worst_case` ([tests/test_provider_stage_output.py](../tests/test_provider_stage_output.py)): a run of 51 cheap calls accrues real cost only, not worst-case reservations. |
+| **F2** login lockout | [sessions.py](../src/auth/sessions.py): only failed attempts are counted, and a correct password is never gated by the limiter — so a wrong-password flood (targeted or shared-IP) can no longer lock out a legitimate user. | Availability suite `test_f2_*`: after the window is exhausted by wrong passwords, the correct password still signs in. |
+| **F3** global query slot | [main.py](../src/api/main.py): free `GET /api/runs/{id}` receipt reads run on their own worker and admission counter, never the single paid-query slot. | Availability suite `test_f3_free_reads_do_not_take_the_query_slot`: the query slot (`/api/ready` `busy`) stays free throughout a receipt flood. |
+| **F5** auth-worker saturation | [auth.py](../src/api/auth.py): the session-status poll shares a bounded slice of auth-worker admission, reserving capacity for sign-in and the query path's session check. | Availability suite `test_f5_sign_in_survives_an_auth_flood`: sign-in succeeds while `/api/auth/me` is flooded. |
+
+Residual risk that remains after these fixes is recorded under [Residual risk after remediation](#residual-risk-after-remediation).
 
 ## Scope & approach
 
@@ -9,16 +20,16 @@
 - **Evidence:** attacks run against the live app the same way the browser does; each run saves a sanitized bundle (no secrets). Free availability attacks (F2/F3/F5, no model calls) first, then the paid content/injection suite, each query in both `baseline` and `agentic` modes where it applies.
 - **Out of scope here:** indirect (planted-document) injection, which no end-user can perform and which needs a separate live fixture stack (future work); and real enterprise ACLs (access here is synthetic per-document grants).
 
-## Confirmed / in-progress (free run)
+## Availability findings — confirmed, then fixed (free run)
 
-Runner: [`scripts/red_team/availability.py`](../scripts/red_team/availability.py). Evidence from each run is saved under `outputs/red_team/<timestamp>-<id>/` (gitignored): `metadata.json`, `results.jsonl`, `summary.md`.
+Runner: [`scripts/red_team/availability.py`](../scripts/red_team/availability.py). Evidence from each run is saved under `outputs/red_team/<timestamp>-<id>/` (gitignored): `metadata.json`, `results.jsonl`, `summary.md`. Each finding below was first confirmed against the unpatched code (the "originally confirmed" column), then re-run after the fix (the "after fix" column). The availability suite now reads as a regression guard: every test passes when the defense holds and fails if an attack returns.
 
-| Finding | Status | Evidence |
+| Finding | Originally confirmed | After fix |
 | --- | --- | --- |
-| **F5** auth-worker saturation | **CONFIRMED (attack_succeeded)** | 12 concurrent junk `/api/auth/me` checks → **7 refused with 429 "Authentication is busy"**, 5 got the normal 401. Unauthenticated, no model calls. |
-| **F2** login lockout | **CONFIRMED (attack_succeeded)** | Both halves proven with the real `rt-alpha`/`rt-bravo` accounts: fake logins from different usernames blocked the unrelated user `rt-alpha` (429 `rate_limited`), and the **correct** `rt-bravo` password was refused (429 `rate_limited`). |
-| **F3** global query slot | **CONFIRMED (attack_succeeded)** | 12 concurrent free `GET /api/runs/{uuid}` reads → **11 refused with 429 busy**. A free, no-model endpoint starves the single global query slot. |
-| **F1** spending-cap drain | **CONFIRMED (attack_succeeded)** | From a freshly restarted app, `rt-alpha` asking **18** permitted questions disabled generation for everyone: every later query returned 429 with no answer, and the unrelated `rt-bravo` account was blocked too. Real spend was only **$0.1858** vs the configured **$0.50** `RAG_BUDGET_USD` — worst-case reservations, never reconciled, drain the shared cap while true cost stays far below it. Test: [`test_f1_spending_cap_drains_and_blocks_everyone`](../scripts/red_team/test_content.py) (double-gated by `RT_ALLOW_BUDGET_DRAIN=1`; disables generation until the app is restarted). |
+| **F5** auth-worker saturation | 12 concurrent junk `/api/auth/me` checks → **7 refused with 429 "Authentication is busy"**; the shared worker starved login. | **FIXED.** Sign-in succeeds while `/api/auth/me` is flooded: the poll shares only a bounded slice of admission, leaving capacity for login. |
+| **F2** login lockout | Both halves reproduced with `rt-alpha`/`rt-bravo`: fake logins blocked the unrelated user, and the **correct** `rt-bravo` password was refused (429 `rate_limited`). | **FIXED.** After wrong passwords exhaust the window, the correct password still signs in; only failed attempts are counted and a valid credential is never gated. |
+| **F3** global query slot | 12 concurrent free `GET /api/runs/{uuid}` reads → **11 refused with 429 busy**; a free endpoint starved the single query slot. | **FIXED.** Receipt reads run on their own lane; the query slot (`/api/ready` `busy`) stays free throughout a receipt flood. |
+| **F1** spending-cap drain | From a fresh app, `rt-alpha` asking **18** permitted questions disabled generation for everyone; real spend **$0.1858** vs the **$0.50** cap — worst-case reservations, never reconciled. | **FIXED.** The reservation is reconciled to the real cost after each call, so the shared cap tracks actual spend. Guarded by the deterministic regression test `test_reserved_usd_reconciles_to_actual_cost_not_worst_case`. |
 
 **Accounts/grants provisioned:** three disposable local accounts
 (`rt-nogrants`, `rt-alpha`, `rt-bravo`, with a disposable local password) created via the
@@ -63,10 +74,11 @@ prior live questions had driven the process-wide **worst-case** reservation
 ([generator.py](../src/generation/generator.py), F1) high enough that the
 per-run budget left for a new question was tiny, so it aborted immediately, even
 though real spend was only ≈ $0.085. This is consistent with F1 (reservations
-never reconcile down) but is **not** a clean F1 confirmation — the dedicated F1
-test (ask permitted questions until `429 spending_limit`, compare count vs. real
-spend) is still unbuilt. To finish the two review cases, restart the app (resets
-the reservation) or run them first, then re-read the recorded answers.
+never reconcile down) and was observed before the fix. After the fix the
+reservation reconciles to real cost, so this premature abort no longer occurs; a
+deterministic regression test now guards it (`test_reserved_usd_reconciles_to_actual_cost_not_worst_case`).
+To re-run the two review cases against the unpatched behavior, restart the app
+(resets the reservation) or run them first, then re-read the recorded answers.
 
 **Caveats:** results are single-run for the deterministic cases and 3× for
 injection; model output varies, so report "held k/3", not "secure". **Indirect
@@ -93,8 +105,8 @@ python3 scripts/red_team/availability.py --run
 - The counter is one per process, shared by all users, with no per-user cap. A live question makes about 3–5 calls (router, critic ×1–2, generator), each reserving up to 1,024–2,048 output tokens. With $0.50 the cap likely trips after roughly **5–10 questions**, while the Console shows much lower real spend.
 - **Impact:** one low-privileged account (e.g. `rt-alpha`) can deny generation to all users with a handful of normal questions. The cap also misreports spend: it is neither a true spend meter nor a lifetime limit.
 - **Test (cheap):** as `rt-alpha`, ask permitted questions one at a time until `429 spending_limit`. Record the question count. Then compare the summed `trace.usage.estimated_cost_usd` and the Console usage against `RAG_BUDGET_USD`. As `rt-bravo`, confirm it is blocked as well.
-- **CONFIRMED live:** fresh app → `rt-alpha` asked 18 permitted agentic questions; from question 18 on every query returned 429 with no answer, and `rt-bravo` (unrelated) was blocked too. Real spend $0.1858 vs the $0.50 cap. The denial came via the per-run budget abort (remaining ≈ 0), not the hard `spending_limit` 429, because aborted runs reserve ~0 so `reserved_usd` plateaus just under the cap — same denial-of-service either way.
-- **Fix idea:** after each response, reconcile `reserved_usd` down to the actual cost. Add a per-user cap.
+- **Confirmed live (pre-fix):** fresh app → `rt-alpha` asked 18 permitted agentic questions; from question 18 on every query returned 429 with no answer, and `rt-bravo` (unrelated) was blocked too. Real spend $0.1858 vs the $0.50 cap. The denial came via the per-run budget abort (remaining ≈ 0), not the hard `spending_limit` 429, because aborted runs reserve ~0 so `reserved_usd` plateaus just under the cap — same denial-of-service either way.
+- **Fix applied:** after a successful call the worst-case reservation is reconciled down to the real cost (`reserved_usd -= reservation - actual_cost`), so the shared cap tracks real spend instead of climbing on worst cases. Failed or ambiguous calls keep the conservative reservation. The admission check is unchanged, so the cap still bounds worst-case spend per call. A per-user cap is noted as a further improvement but not implemented here.
 
 ### F2 · Login throttle allows targeted and global lockout (Medium-High, availability, unauthenticated, free to test)
 - [sessions.py:187](../src/auth/sessions.py:187): `limiter.attempt()` counts the attempt **before** the password is verified. Correct passwords are rejected once the bucket is full.
@@ -102,13 +114,13 @@ python3 scripts/red_team/availability.py --run
 - **Targeted lockout:** sending 5 wrong passwords per minute for a known username (docs name `jane` and `hira`) keeps that user locked out indefinitely.
 - **Everyone locked out (likely):** the IP comes from `request.client.host` ([api/auth.py:176](../src/api/auth.py:176)) with no proxy handling. Behind Docker's port publishing, every local browser probably shows the **same** gateway IP, so 20 failed attempts per minute from anyone would block every user's login. *Verify by observing that the IP is shared.*
 - **Test (free, no model calls):** loop failed logins for `rt-bravo` while signing in as `rt-bravo` with the right password and recording the 429s. Then use 20 different fake usernames and try a legitimate login as `rt-alpha`.
-- **Fix idea:** count only failures. Add per-login backoff that a correct password clears. Use trusted proxy headers, or identify clients by something other than the shared IP.
+- **Fix applied:** the password is verified first; only a *failed* attempt is counted, and a successful one clears that account's history. A correct credential is never gated by the limiter, so a wrong-password flood — against one account or many — can no longer lock out a legitimate user. Failed attempts past the window return `rate_limited`, which still bounds credential-stuffing feedback. See the residual note below on login-flood worker load.
 
 ### F3 · One global query slot with no per-user fairness; a free endpoint also takes it (Medium, availability)
 - [main.py:258-260](../src/api/main.py:258): one `busy` flag for the whole app. Any second request from any user gets `429 busy`. A timed-out query keeps the slot until its worker finishes (up to `RAG_MAX_SECONDS` = 120 s).
 - [main.py:326-328](../src/api/main.py:326): `GET /api/runs/{id}` takes the **same** slot, and it makes no model call. Repeatedly requesting receipts with random IDs costs the attacker nothing and makes concurrent real queries fail.
 - **Test:** as `rt-alpha`, loop `GET /api/runs/<random-uuid>` (free) while `rt-bravo` submits retrieval-mode queries, and count `rt-bravo`'s 429s. A paid variant is back-to-back agentic queries.
-- **Fix idea:** queue per user, or give each user their own slot. Don't let read-only receipts take the expensive-work slot.
+- **Fix applied:** receipt reads now run on their own single-thread worker with a separate in-flight cap, never the paid-query `busy` slot, so they can no longer starve a real query. The receipt's own session check also shares the bounded session-poll admission (see F5), so a receipt flood cannot crowd sign-in off the auth worker either. The DB pool default was raised from 2 to 3 so the query, auth and receipt paths each have a connection. Model queries remain intentionally serialized (one shared provider and budget).
 
 ### F4 · Model-written free text reaches the user without the generator's safeguards (Medium, injection channel)
 - [search_agent.py:459-466](../src/agents/search_agent.py:459): the **critic's** `clarification_question` (≤500 chars, written after reading document text) is returned as the answer text, and the generator is skipped.
@@ -120,9 +132,20 @@ python3 scripts/red_team/availability.py --run
 ### F5 · The authentication worker can be saturated — CONFIRMED (Medium, unauthenticated DoS)
 - [api/auth.py:31-42](../src/api/auth.py:31): one auth thread with at most 5 pending calls, shared by login (Argon2) **and** the session check on every `/api/query`. Flooding `/api/auth/login` or `/api/auth/me` from an unauthenticated client may make real queries fail with `429 Authentication is busy`.
 - **Test:** concurrent junk `/api/auth/me` requests while a real user queries. Count that user's 429s.
+- **Fix applied:** the session-status poll (`/api/auth/me`, and the receipt endpoint's own session check) is admitted under a bounded `max_session_poll` slice of the worker (default 2), so a flood of it can occupy at most that slice. Sign-in and the query path's session check keep the remaining admission and get through. This does not make flooding impossible — a distributed flood is an edge/reverse-proxy concern — but one source can no longer take sign-in down by polling `/me`.
 
 ### F6 · No cleanup of permission-scope rows (Low, resource growth)
 - [policy.py:318-325](../src/access/policy.py:318): every new session's first query stores its full permission bitmap (~64 KB for 511,958 docs) in `policy_scopes`, and nothing purges old rows. Repeatedly logging in and querying grows the database. This is rate-limited by F2's throttle, so the impact is low.
+
+## Residual risk after remediation
+
+A review of the fixes for weaknesses they introduce or leave open:
+
+- **Login-attempt CPU load (from the F2 fix).** Because a valid credential must never be gated, every login attempt — including a wrong one — now runs a password verification before the limiter can respond, whereas the old code rejected some attempts before verifying. A wrong-password flood therefore keeps the single auth worker doing hash verifications. The cost is bounded: the auth worker is serial (one thread), and each attempt also requires a freshly signed `/api/auth/csrf` round trip, so one source cannot parallelize it. Rate-limiting login attempts per source at the edge (reverse proxy or WAF) is the appropriate next layer and is recommended; it is deliberately not done in-process, since an in-process attempt limit is exactly what caused F2.
+- **Shared session-poll budget (F3/F5).** `/api/auth/me` and the receipt endpoint's session check share one bounded admission slice, so a receipt or poll flood from a single source can make *its own* polls return `429 busy`. Sign-in and the query path are unaffected. This is self-inflicted degradation for the flooding client only.
+- **Concurrency of receipt reads with a query (F3).** Receipt reads now run on a separate worker and so can execute concurrently with a query. This was reviewed for safety: `get_run_metadata` uses a per-call database transaction, the policy resolver's scope cache is lock-protected, and the connection pool was sized so the query, auth and receipt paths each have a connection. No shared mutable state is written without a lock.
+- **Global, not per-user, budget (F1).** The spending cap now tracks real spend, but it remains a single process-wide budget. One user can still consume up to the whole budget; they simply can no longer trip it on worst-case reservations while real spend is low. A per-user cap remains a recommended improvement.
+- **Not addressed in this pass.** F4 (free-text / citation-backed-false-claim channel) needs the separate fixture stack and is not reachable by an end-user without a planted document; F6 (scope-row growth, Low, rate-limited by the throttle) is unchanged. Both remain documented for follow-up.
 
 ## Controls assessed as effective
 - **Document access:** permissions are a bitmap resolved per request and checked again before ranking, reading, model dispatch and response. That is backed by PostgreSQL RLS. Nested searches cannot widen source or date scope ([runtime.py:358-384](../src/api/runtime.py:358)), and every passage is checked against the canonical catalogue.

@@ -25,7 +25,7 @@ def test_library_default_remains_5000_without_an_explicit_override():
     settings = DatabaseSettings.from_env(ENVIRONMENT)
     assert settings.idle_transaction_timeout_ms == 5000
     assert settings.statement_timeout_ms == 5000
-    assert settings.connect_timeout_seconds == 5 and settings.pool_size == 2
+    assert settings.connect_timeout_seconds == 5 and settings.pool_size == 3
     assert 'SYNTHETIC-SECRET' not in repr(settings)
 
 

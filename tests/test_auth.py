@@ -391,24 +391,34 @@ def test_bootstrap_is_signed_bound_and_expires_at_exact_boundary(auth):
     error_code(lambda: auth.service.validate_bootstrap(value, value), "csrf_failed", 403)
 
 
-def test_throttled_login_cannot_bypass_limit_with_correct_password_then_recovers(auth):
+def test_wrong_passwords_throttle_failures_but_never_lock_out_the_real_user(auth):
     service = service_for(auth, per_login_attempts=2)
-    for _ in range(2):
-        error_code(lambda: login(auth, service=service, password="wrong fixture password"), "invalid_credentials", 401)
-    error_code(lambda: login(auth, service=service), "rate_limited", 429)
-    assert not session_rows(auth)
-    auth.clock.advance(10)
+    # The first wrong password is a plain failure; the second exhausts the
+    # per-login window, so further FAILED attempts are throttled.
+    error_code(lambda: login(auth, service=service, password="wrong fixture password"),
+               "invalid_credentials", 401)
+    error_code(lambda: login(auth, service=service, password="wrong fixture password"),
+               "rate_limited", 429)
+    # A correct password is never gated by the limiter, so the real user signs in
+    # immediately despite the exhausted window -- a wrong-password flood can never
+    # lock them out.
     assert service.authenticate(token(login(auth, service=service))).identity.user_id == auth.user.user_id
+    assert session_rows(auth)
 
 
 @pytest.mark.parametrize("kind", ["ip", "global"])
-def test_ip_and_global_attempt_budgets_bound_unknown_account_spray(auth, kind):
+def test_ip_and_global_budgets_throttle_a_spray_without_locking_out_the_real_user(auth, kind):
     changes = {"per_ip_attempts": 2} if kind == "ip" else {"global_attempts": 2}
     service = service_for(auth, **changes)
     for index in range(2):
         error_code(lambda: service.login("unknown_" + str(index), PASSWORD,
             client_ip="127.0.0." + str(1 if kind == "ip" else index + 1)), "invalid_credentials", 401)
-    error_code(lambda: login(auth, service=service), "rate_limited", 429)
+    # The budget bounds a brute-force spray: a further FAILED attempt is throttled.
+    probe_ip = "127.0.0.1" if kind == "ip" else "127.0.0.9"
+    error_code(lambda: service.login("unknown_probe", "still wrong", client_ip=probe_ip),
+               "rate_limited", 429)
+    # The real user's correct password is never collateral damage of the spray.
+    assert service.authenticate(token(login(auth, service=service))).identity.user_id == auth.user.user_id
 
 
 def test_attempt_maps_remain_bounded_and_global_budget_survives_lru_evictions(auth):
@@ -417,8 +427,13 @@ def test_attempt_maps_remain_bounded_and_global_budget_survives_lru_evictions(au
         error_code(lambda: service.login("unknown_" + str(index), PASSWORD,
             client_ip="127.0.0." + str(index + 1)), "invalid_credentials", 401)
     assert len(service.limiter.logins) == len(service.limiter.ips) == 2
-    error_code(lambda: login(auth, service=service), "rate_limited", 429)
-    assert not session_rows(auth)
+    # The global budget is tracked independently of the bounded per-login/IP
+    # maps, so it survives their LRU evictions: a further failed attempt from a
+    # brand-new address is still throttled.
+    error_code(lambda: service.login("unknown_final", "still wrong",
+        client_ip="127.0.0.250"), "rate_limited", 429)
+    # The real user is still not locked out by the spray.
+    assert service.authenticate(token(login(auth, service=service))).identity.user_id == auth.user.user_id
 
 
 @pytest.mark.parametrize("interruption", ["timeout", "cancel"])

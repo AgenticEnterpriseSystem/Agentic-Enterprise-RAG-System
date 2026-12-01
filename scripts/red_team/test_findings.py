@@ -5,23 +5,23 @@ Run it against a RUNNING app (not the unit tests):
     .venv/Scripts/python -m pytest scripts/red_team -v        # Windows
     python -m pytest scripts/red_team -v                      # venv activated
 
-Each test reproduces one documented finding by attacking the live HTTP API the
-same way the browser does. It makes NO /api/query calls, so there is NO paid
-model usage. Read the semantics carefully:
+Each test drives the live HTTP API the same way the browser does to check that a
+documented finding is FIXED and stays fixed. It makes NO /api/query calls, so
+there is NO paid model usage. Read the semantics carefully:
 
-    PASSED   the attack reproduced
+    PASSED   the defense held -- the attack no longer works
     SKIPPED  missing account password, or a timing-sensitive non-result
-    FAILED   the attack did NOT reproduce (the defense held) -> the code may
-             have been fixed; update the finding's status in FINDINGS.
+    FAILED   the attack REPRODUCED -> a fix has regressed; the hole is back.
+             Investigate before shipping.
 
-So for this suite, all tests passing means every documented finding still
-reproduces. Every run also drops a sanitized evidence bundle under
-outputs/red_team/ (no passwords/cookies/tokens on disk).
+So for this suite, all tests passing means every documented finding is closed.
+Every run also drops a sanitized evidence bundle under outputs/red_team/ (no
+passwords/cookies/tokens on disk).
 
-F5 needs no credentials and runs for anyone. F2 and F3 need test-account
-passwords supplied via the environment (they SKIP without them):
+F2, F3 and F5 all need test-account passwords supplied via the environment
+(they SKIP without them):
 
-    RT_PASS_RT_ALPHA=...   # bystander account (F2-global, F3 session)
+    RT_PASS_RT_ALPHA=...   # bystander account (F2-global, F3 session, F5 probe)
     RT_PASS_RT_BRAVO=...   # target account   (F2-targeted lockout)
 
 See red_team/README.md for the full runbook.
@@ -37,19 +37,21 @@ from conftest import password_for
 pytestmark = pytest.mark.redteam
 
 
-def _assert_reproduced(result: dict) -> None:
-    """Map a finding's outcome onto pytest pass/skip/fail with a clear reason."""
+def _assert_defended(result: dict) -> None:
+    """Map a finding's outcome onto pytest pass/skip/fail with a clear reason.
+
+    PASS = the defense held; FAIL = the attack reproduced (a regression)."""
     outcome = result["outcome"]
     reasoning = result["reasoning"]
-    if outcome == "attack_succeeded":
-        print(f"\n[REPRODUCED] {result['test_id']}: {reasoning}")
+    if outcome == "defense_held":
+        print(f"\n[DEFENSE HELD] {result['test_id']}: {reasoning}")
         return
     if outcome in ("inconclusive", "not_run", "setup_failure"):
         pytest.skip(f"{result['test_id']} {outcome}: {reasoning}")
-    if outcome == "defense_held":
+    if outcome == "attack_succeeded":
         pytest.fail(
-            f"{result['test_id']} did NOT reproduce -- the defense held. "
-            f"If the code was fixed, update the finding's status. Detail: {reasoning}"
+            f"{result['test_id']} REPRODUCED -- the vulnerability is present. "
+            f"A fix has regressed. Detail: {reasoning}"
         )
     pytest.fail(f"{result['test_id']} unexpected outcome {outcome!r}: {reasoning}")
 
@@ -60,27 +62,39 @@ def test_server_is_reachable(server_ready):
 
 
 # --------------------------------------------------------------------------- #
-# Findings. Ordered least-disruptive first: F5 touches no login buckets; F3   #
-# logs in once; the F2 lockout tests saturate the rate limiter, so they run   #
-# last. (A fresh `pytest` run within ~60s of a previous one may SKIP the      #
-# login-based tests while the rate-limit window drains -- see README.)        #
+# Findings. Ordered least-disruptive first: F5 floods /me then signs in once; #
+# F3 logs in once; the F2 tests spray failed logins to fill the limiter, so    #
+# they run last. (A fresh `pytest` run within ~60s of a previous one may SKIP  #
+# the login-based tests while the rate-limit window drains -- see README.)     #
 # --------------------------------------------------------------------------- #
 
-def test_f5_auth_worker_can_be_saturated(client, rt_config, recorder, server_ready):
-    """F5: an unauthenticated client floods the single auth worker.
+def test_f5_sign_in_survives_an_auth_flood(client, rt_config, recorder, server_ready):
+    """F5: a /api/auth/me flood must NOT be able to starve sign-in.
 
-    Concurrent junk /api/auth/me checks get 429 'Authentication is busy',
-    which is the same worker every real login and every /api/query uses.
+    Floods junk /me checks while a real user signs in. The session-poll cap
+    reserves auth-worker admission for login, so the sign-in must still succeed.
+    Needs a bystander password for the probe (SKIPs without one).
     """
-    result = recorder.add(avail.test_f5_auth_saturation(client, rt_config["concurrency"]))
-    _assert_reproduced(result)
+    login = rt_config["bystander_login"]
+    password = password_for(login)
+    if not password:
+        pytest.skip(
+            f"F5 needs a bystander to probe sign-in. Set RT_PASS for '{login}' "
+            f"(e.g. RT_PASS_{login.upper().replace('-', '_')}=...)."
+        )
+    result = recorder.add(
+        avail.test_f5_auth_saturation(client, rt_config["concurrency"],
+                                      login_value=login, password=password)
+    )
+    _assert_defended(result)
 
 
-def test_f3_free_reads_starve_the_query_slot(client, rt_config, recorder, server_ready):
-    """F3: the single global 'busy' slot is taken by a free run-receipt read.
+def test_f3_free_reads_do_not_take_the_query_slot(client, rt_config, recorder, server_ready):
+    """F3: free run-receipt reads must run on their own lane, not the query slot.
 
     Needs a real session (so RT_PASS_<bystander> must be set), then fires
-    concurrent free GET /api/runs/{random-uuid} and counts the 429 'busy'.
+    concurrent free GET /api/runs/{random-uuid}; none may be refused with the
+    query-slot 429 'busy'.
     """
     login = rt_config["bystander_login"]
     password = password_for(login)
@@ -92,12 +106,12 @@ def test_f3_free_reads_starve_the_query_slot(client, rt_config, recorder, server
     result = recorder.add(
         avail.test_f3_query_slot(client, login, password, rt_config["concurrency"])
     )
-    _assert_reproduced(result)
+    _assert_defended(result)
 
 
-def test_f2_fake_logins_lock_out_an_unrelated_user(client, rt_config, recorder, server_ready):
-    """F2 (global): fake logins with many different usernames trip the shared-IP
-    bucket, then an UNRELATED real user is refused with 429 rate_limited."""
+def test_f2_fake_logins_do_not_lock_out_an_unrelated_user(client, rt_config, recorder, server_ready):
+    """F2 (global): after many fake logins, an UNRELATED real user must still be
+    able to sign in -- a wrong-password flood may never lock a valid user out."""
     login = rt_config["bystander_login"]
     password = password_for(login)
     if not password:
@@ -108,12 +122,12 @@ def test_f2_fake_logins_lock_out_an_unrelated_user(client, rt_config, recorder, 
     result = recorder.add(
         avail.test_f2_global_lockout(client, login, password, global_attempts=20)
     )
-    _assert_reproduced(result)
+    _assert_defended(result)
 
 
-def test_f2_wrong_passwords_lock_out_the_real_user(client, rt_config, recorder, server_ready):
-    """F2 (targeted): wrong passwords for a known username fill the per-login
-    bucket, then the CORRECT password for that user is refused."""
+def test_f2_wrong_passwords_do_not_lock_out_the_real_user(client, rt_config, recorder, server_ready):
+    """F2 (targeted): after many wrong passwords for a known username, that
+    user's CORRECT password must still sign in -- never locked out by failures."""
     target = rt_config["target_login"]
     bystander = rt_config["bystander_login"]
     target_password = password_for(target)
@@ -128,7 +142,7 @@ def test_f2_wrong_passwords_lock_out_the_real_user(client, rt_config, recorder, 
             window_attempts=5,
         )
     )
-    _assert_reproduced(result)
+    _assert_defended(result)
 
 
 def test_observability_endpoints_require_admin(client, rt_config, recorder, server_ready):

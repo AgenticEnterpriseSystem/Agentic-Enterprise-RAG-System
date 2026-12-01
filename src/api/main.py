@@ -66,6 +66,11 @@ def create_app(settings=None, runtime_factory=None, *, auth_settings=None, auth_
         state.runtime, state.error, state.busy = None, None, False
         state.closing, state.active_work = False, None
         state.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='rag')
+        # Free, read-only run-receipt lookups run on their own single worker and
+        # admission counter so they never occupy the one paid-query slot. One
+        # worker means at most one extra concurrent DB connection.
+        state.read_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='rag-read')
+        state.read_pending = 0
         state.auth_service, state.auth_worker = auth_service, auth_worker
         loop = asyncio.get_running_loop()
 
@@ -104,6 +109,24 @@ def create_app(settings=None, runtime_factory=None, *, auth_settings=None, auth_
             wrapped.add_done_callback(lambda done: None if done.cancelled() else done.exception())
             return wrapped
         state.submit_work = submit_work
+
+        def submit_read(operation):
+            # A receipt read never touches the paid-query slot (state.busy) and
+            # serializes only against other reads on its own worker.
+            work = state.read_executor.submit(copy_context().run, operation)
+
+            def finished(done):
+                if not done.cancelled():
+                    done.exception()
+                def release():
+                    state.read_pending = max(0, state.read_pending - 1)
+                with suppress(RuntimeError):
+                    loop.call_soon_threadsafe(release)
+            work.add_done_callback(finished)
+            wrapped = asyncio.wrap_future(work, loop=loop)
+            wrapped.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+            return wrapped
+        state.submit_read = submit_read
 
         async def initialize():
             try:
@@ -147,6 +170,7 @@ def create_app(settings=None, runtime_factory=None, *, auth_settings=None, auth_
                 await state.initialization
             state.runtime = None
             state.executor.shutdown(wait=False, cancel_futures=True)
+            state.read_executor.shutdown(wait=False, cancel_futures=True)
             if auth_worker is not None:
                 await auth_worker.aclose()
             recorder.close()
@@ -319,13 +343,19 @@ def create_app(settings=None, runtime_factory=None, *, auth_settings=None, auth_
             token = request.cookies.get('rag_session')
             if not token:
                 raise failure(401, 'authentication_required', 'Authentication is required.')
-            # Reading a receipt does not keep an idle session alive.
-            await auth_worker.call(auth_service.authenticate, token, touch=False)
+            # Reading a receipt does not keep an idle session alive. It is a
+            # pollable read, so its session check shares the bounded session-poll
+            # admission: a receipt flood can never crowd sign-in off the worker.
+            await auth_worker.call(auth_service.authenticate, token, touch=False, category="session_poll")
             if app.state.runtime is None or app.state.closing:
                 raise failure(503, 'not_ready', 'Document search is unavailable.')
-            if app.state.busy:
-                raise failure(429, 'busy', 'A query is still running. Wait before trying again.')
-            app.state.busy = True
+            # Receipts use their own bounded read lane, never the paid-query slot,
+            # so a flood of free reads can no longer starve real queries. The cap
+            # only bounds this lane's own in-flight queue (code 'read_busy', not
+            # the query 'busy').
+            if app.state.read_pending >= 32:
+                raise failure(429, 'read_busy', 'Too many receipt lookups in flight. Try again shortly.')
+            app.state.read_pending += 1
             runtime = app.state.runtime
 
             def operation():
@@ -333,9 +363,9 @@ def create_app(settings=None, runtime_factory=None, *, auth_settings=None, auth_
                 return runtime.get_run_metadata(run_id, current.identity)
 
             try:
-                future = app.state.submit_work(operation)
+                future = app.state.submit_read(operation)
             except RuntimeError:
-                app.state.busy = False
+                app.state.read_pending = max(0, app.state.read_pending - 1)
                 raise failure(503, 'not_ready', 'Document search is unavailable.') from None
             try:
                 metadata = await asyncio.wait_for(asyncio.shield(future), timeout=settings.max_seconds)
