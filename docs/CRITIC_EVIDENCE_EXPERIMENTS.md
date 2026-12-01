@@ -14,7 +14,8 @@ combination can be run on the same questions with the same code. **Every default
 | `RAG_CLARIFICATION` | true | `false`: an ambiguous question keeps searching / ends as insufficient instead of asking the user |
 | `RAG_MATCHING_SOURCE` | false | `true`: adds a rule to the checklist critic: a passage about a similar but *different* customer, incident, project or design never supports a fact |
 | Spending reservation | — | Bug fix from `hira/dev`: each call's worst-case reservation is settled to its actual cost, so long runs no longer hit the spending cap early |
-| `RAG_REPAIR_CRITIC_OUTPUT` | **true** (a fix, on in every run) | Bug fix: a critic reply over its format limits (more than 2 claims or 6 citations per fact, an empty field) is trimmed instead of rejected. With 6,000-character excerpts `main` rejected 1–2 replies per 25 questions and ended those questions as errors |
+| `RAG_CONTEXT_PASSAGE_CHARS` | unset (3,000; follows `RAG_PASSAGE_CHARS` when that is set) | How much of each excerpt context selection keeps for the critic and the answer step. Added on 2026-12-01: before it, `main` trimmed every excerpt back to 3,000 characters, so `RAG_PASSAGE_CHARS` alone never showed the critic a longer excerpt |
+| `RAG_REPAIR_CRITIC_OUTPUT` | **true** (a fix, on in every run) | Bug fix: a critic reply over its format limits (more than 2 claims or 6 citations per fact, an empty field, a "supported" fact without a citation or without claims) is repaired instead of rejected; the repaired rule is logged (`Model decision repaired: ...`). Without it `main` ends those questions as errors |
 
 Settings that `main` already had are used as they are: `RAG_EVIDENCE_DOC_LIMIT` (5/8/10),
 `RAG_MODEL_MAX_OUTPUT_TOKENS`, `RAG_MAX_TOKENS`, `RAG_MAX_CONTEXT_CHARS`.
@@ -88,29 +89,80 @@ Each run writes `.cache/agent-timing/<time>-config-<run>/results.json` and `grad
 
 ## Results
 
+All runs: Claude Haiku 4.5, a 200-second agent limit (no question took more than 72 s), graded by
+the model judge. "Useful" = correct + partly correct.
+
+### Finding: how much evidence the critic actually receives
+
+An offline check (2026-12-01; `SearchAgent` with full-size results, no model calls) showed that
+`main` sizes the critic's evidence from the token allowance minus reserved output room, and that
+context selection trimmed every excerpt to 3,000 characters whatever `RAG_PASSAGE_CHARS` said:
+
+| Preset | Configured | What the critic receives |
+|---|---|---|
+| A: `main` | 8 documents, 16,000 tokens | **3 documents, 8,952 characters** |
+| 4 | 6,000-character excerpts, 8 documents, 32,000 tokens | 8 documents × 3,000 = 24,000 characters |
+| 10 | 6,000-character excerpts, 5 documents, 32,000 tokens | 5 documents × 3,000 = 15,000 characters |
+| 12 (new) | real 6,000-character excerpts, 5 documents, 43,000 tokens, fixes | 5 documents × 6,000 = 30,000 characters |
+
+So runs 4, 7, 10 and 11 below did **not** test longer excerpts: they tested **a larger token
+allowance, which lets the critic see 5–8 documents instead of 3**. Their results stand for that
+change. Run 3 (read-more up to 6,000) matched A exactly because the extra text was trimmed away.
+`main`'s setting of 8 documents is never reached under its own 16,000-token allowance; this is
+worth raising for the release.
+
+Raising the output limits (critic 4,096, answer 2,048) without raising the allowance would cut A's
+evidence to 2 documents (3,832 characters); the fixed presets (A2, 10b, 12) add 5,120 tokens to
+keep the evidence unchanged.
+
 ### Phase 1: 25 fresh questions (`--count 95 --start 70`), 2026-11-30
 
-Graded by the model judge. "Useful" = correct + partly correct. Runs before the critic-repair fix.
+Runs before the critic-repair fix. Read "6,000-char excerpts" as "more documents" (see above).
 
 | Run | Answered | Correct | Partly | Useful | Wrong | Clarification | Insufficient | Error | Median time | Cost |
 |---|---|---|---|---|---|---|---|---|---|---|
 | A: `main` | 17 | 5 | 4 | 9 | 8 | 7 | 1 | 0 | 31.0 s | $0.32 |
 | 6: + matching-source rule | 16 | 6 | 4 | 10 | 6 | 7 | 2 | 0 | 26.1 s | $0.33 |
-| 4: + 6,000-character excerpts | 18 | 8 | 5 | 13 | 5 | 5 | 1 | 1 | 29.9 s | $0.57 |
-| 7: 6,000 + rule + 2,048 output | 18 | 9 | 3 | 12 | 6 | 4 | 1 | 2 | 28.0 s | $0.54 |
+| 4: 32,000 tokens, 8 documents | 18 | 8 | 5 | 13 | 5 | 5 | 1 | 1 | 29.9 s | $0.57 |
+| 7: 4 + rule + 2,048 answer output | 18 | 9 | 3 | 12 | 6 | 4 | 1 | 2 | 28.0 s | $0.54 |
 
-Reading: longer excerpts were the only change with a sizeable effect (A to 4: 8 questions better,
-3 worse), which is still within what chance could produce on 25 questions. The rule's effect
-(A to 6) and the rule on top of longer excerpts (4 to 7) were within grading and model noise
-(the same answer to `qst_0280` was graded wrong twice and partly correct twice). The two errors
-were critic replies over the format limits; `qst_0003` failed this way in both long-excerpt runs
-and was correct in A and 6, which led to the repair fix.
+### Phase 1b: 70 untouched questions (`--count 165 --start 95`), 2026-12-01
 
-### Phase 1b: 70 untouched questions (`--count 165 --start 95`)
-
-A and 4 on the same 70 questions, with the repair fix, to confirm or reject the excerpt result.
+With the critic-repair fix (it fired 6 times in A, rescuing `qst_0386` and `qst_0408`).
 
 | Run | Answered | Correct | Partly | Useful | Wrong | Clarification | Insufficient | Error | Median time | Cost |
 |---|---|---|---|---|---|---|---|---|---|---|
-| A: `main` | | | | | | | | | | |
-| 4: + 6,000-character excerpts | | | | | | | | | | |
+| A: `main` | 49 | 23 | 13 | 36 | 13 | 14 | 6 | 1 | 28.8 s | $0.94 |
+| 4: 32,000 tokens, 8 documents | 56 | 31 | 12 | 43 | 13 | 11 | 0 | 3 | 29.5 s | $1.73 |
+
+Question by question, 18 improved and 8 got worse; with the 25-question run, 26 improved and 11
+got worse (a split this lopsided arises by chance about 2% of the time). Insufficient answers in A
+were all token-allowance stops, which the larger allowance removes.
+
+### Phase 1c: the first 50 of those 70 (`--count 145 --start 95`), 2026-12-01
+
+A and 4 are their 70-question runs restricted to these 50 (`grade_answers.py --common`).
+
+| Run | Answered | Correct | Partly | Useful | Wrong | Clarification | Insufficient | Error | Cited a reference | Cost |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A: `main` | 35 | 17 | 9 | 26 | 9 | 10 | 4 | 1 | 24 | $0.68 |
+| 4: 32,000 tokens, 8 documents | 37 | 22 | 5 | 27 | 10 | 10 | 0 | 3 | 29 | $1.21 |
+| **10: 32,000 tokens, 5 documents** | **40** | 20 | 12 | **32** | **8** | 8 | 0 | 2 | 28 | **$0.97** |
+| 3: read-more up to 6,000 | 35 | 17 | 9 | 26 | 9 | 10 | 4 | 1 | 24 | $0.68 |
+| 11: 4 + matching-source rule | 37 | 19 | 9 | 28 | 9 | 12 | 0 | 1 | 29 | $1.22 |
+
+- 5 documents lost nothing measurable against 8 and cost 20% less.
+- Read-more ran on about a quarter of questions in every run (no run ever made a second search);
+  a larger read-more changed nothing (identical answers to A).
+- The matching-source rule showed no gain in three separate tests (runs 6/7, 11); dropped.
+
+Remaining errors: the critic's reply cut off at 2,048 tokens (`qst_0445` in every configuration,
+`qst_0212`), an answer cut off at 1,024 tokens (`qst_0445` in run 10), a critic fact without
+claims (`qst_0305`). These are what the reliability fixes address.
+
+### Next (planned)
+
+| Step | Run | Questions |
+|---|---|---|
+| Do real 6,000-character excerpts help on top of more documents? | 12 vs 10 | the same first 50 (`--count 145 --start 95`) |
+| Confirm the winner | A2 vs 10b or 12 | 50 unseen (`--count 215 --start 165`) |

@@ -40,6 +40,8 @@ class AgentConfig(Contract):
     read_more_chars: int = Field(default=3000, strict=True, ge=0, le=6000)
     # False: an ambiguous question ends as insufficient evidence instead of a clarification.
     clarification: bool = True
+    # Characters of each excerpt kept for the critic and answer step; None keeps 3,000.
+    context_passage_chars: int | None = Field(default=None, strict=True, ge=500, le=20000)
 
 
 class SearchAgent:
@@ -51,7 +53,8 @@ class SearchAgent:
 
     def run(self, request: SearchRequest, *, single_pass=False, context=None, guard=None,
             run_id=None, retrieval_only=False, aggregates=None, record_validator=None) -> QueryResponse:
-        with span('agent') as observed:
+        from src.retrieval.passages import context_passage_size
+        with span('agent') as observed, context_passage_size(self.config.context_passage_chars):
             response = self._admitted_run(request, single_pass=single_pass, context=context, guard=guard,
                 run_id=run_id, retrieval_only=retrieval_only, aggregates=aggregates, record_validator=record_validator)
             observed.set(stop_reason=response.trace.stop_reason, reason_code=response.trace.stop_reason,

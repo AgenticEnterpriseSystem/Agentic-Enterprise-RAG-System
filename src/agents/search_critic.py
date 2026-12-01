@@ -288,7 +288,11 @@ class EvidenceCritic:
         normalized_facts = []
         for fact in decision.facts:
             if native_checklist and fact.status != 'missing' and not fact.claims:
-                raise AgentError('Critic omitted supporting evidence claims.', usage, code='missing_claims')
+                if not self.repair_output:
+                    raise AgentError('Critic omitted supporting evidence claims.', usage, code='missing_claims')
+                # hira/testing repair: an unsupported verdict is a gap, not a failed run.
+                logging.getLogger(__name__).warning('Model decision repaired: claims_omitted')
+                fact = fact.model_copy(update={'status': 'missing', 'citation_ids': ()})
             for claim in fact.claims:
                 if claim.citation_id not in selected_ids:
                     raise AgentError('Critic referenced evidence outside the supplied context.', usage, code='invalid_citation')

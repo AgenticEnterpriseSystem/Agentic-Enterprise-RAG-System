@@ -160,3 +160,61 @@ def test_repair_marks_a_supported_fact_without_any_citation_missing():
                                                 "citation_ids": []}]})
     assert data["facts"][0]["status"] == "missing" and data["facts"][0]["fact"] == "Requested fact"
     assert fixed == {"supported_without_citation", "empty_text"}
+
+
+def test_context_passage_size_reaches_the_critic_and_defaults_to_3000():
+    from src.agents.context import select_shared_context
+    from src.contracts import GenerationRequest
+    from src.retrieval.passages import context_passage_size
+
+    long_hit = hit(start=0, end=6000)
+    request = GenerationRequest(question="gateway limit", user=USER, evidence=(long_hit,))
+    shared = lambda: select_shared_context(request, 48000, {long_hit.citation_id}, document_limit=5)[0]
+    assert len(shared()[0].chunk.text) == 3000  # main: every excerpt trimmed to 3,000
+    with context_passage_size(6000):
+        assert len(shared()[0].chunk.text) == 6000
+    assert len(shared()[0].chunk.text) == 3000  # reset after the run
+
+
+def test_agent_applies_its_context_passage_size_for_one_run():
+    class Wide(Expanding):
+        def search(self, request):
+            self.searches += 1
+            return (hit(start=0, end=6000),)
+
+    class Seen(Critic):
+        def assess(self, request):
+            self.sizes = [len(e.chunk.text) for e in request.evidence]
+            return super().assess(request)
+
+    for chars, expected in ((None, [3000]), (6000, [6000])):
+        critic = Seen([decision(True)])
+        config = AgentConfig(max_rounds=1, evidence_doc_limit=5, max_tokens=43000, max_context_chars=48000,
+                             critic_max_output_tokens=4096, generation_max_output_tokens=2048,
+                             context_passage_chars=chars)
+        SearchAgent(Wide(), critic, Generator(), config=config).run(SearchRequest(query="gateway limit", user=USER))
+        assert critic.sizes == expected
+
+
+def test_omitted_claims_become_a_missing_fact_instead_of_an_error():
+    import json
+    from src.agents.search_critic import AgentError
+    from src.contracts import GenerationRequest
+    from src.generation.generator import Completion
+
+    item = hit(start=0, end=2000)
+    reply = {"facts": [{"fact": "Limit", "claims": [], "status": "supported", "citation_ids": [item.citation_id]}],
+             "suggested_queries": ["gateway limit value"], "suggested_sources": [], "read_more_doc_ids": []}
+
+    class Provider:
+        supports_structured_output = True
+
+        def complete_structured(self, system, prompt, schema):
+            return Completion(json.dumps(reply), ZERO)
+
+    request = GenerationRequest(question="What is the gateway limit?", user=USER, evidence=(item,))
+    with pytest.raises(AgentError) as rejected:
+        EvidenceCritic(Provider()).assess(request)
+    assert rejected.value.code == "missing_claims"  # main's behaviour
+    decision_, _ = EvidenceCritic(Provider(), repair_output=True).assess(request)
+    assert not decision_.sufficient and decision_.facts[0].status == "missing"

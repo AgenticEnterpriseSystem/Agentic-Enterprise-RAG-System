@@ -166,6 +166,8 @@ class WebSettings(RetrievalSettings):
     read_more_chars: int = Field(default=3000, ge=0, le=6000)  # 0 turns read-more off
     clarification: bool = True
     matching_source: bool = False
+    # Excerpt characters kept for the critic and answer step; unset follows RAG_PASSAGE_CHARS.
+    context_passage_chars: int | None = Field(default=None, ge=500, le=20000)
     repair_critic_output: bool = True  # Keep an over-long critic checklist instead of failing
     observability_admin_user_ids: tuple[str, ...] = ()
 
@@ -299,6 +301,7 @@ class Runtime:
                 critic_max_output_tokens=settings.critic_max_output_tokens,
                 generation_max_output_tokens=output_limit,
                 read_more_chars=settings.read_more_chars, clarification=settings.clarification,
+                context_passage_chars=settings.context_passage_chars or settings.passage_chars,
                 max_tokens=settings.max_tokens, max_seconds=settings.max_seconds,
                 max_cost_usd=settings.question_budget_usd if settings.mode == 'live' else 0))
             if provider else None)
@@ -819,6 +822,7 @@ class AuthenticatedRuntime:
                     tools=tools, config=AgentConfig(max_rounds=self.settings.max_rounds,
                         evidence_doc_limit=self.settings.evidence_doc_limit,
                         read_more_chars=self.settings.read_more_chars, clarification=self.settings.clarification,
+                        context_passage_chars=self.settings.context_passage_chars or self.settings.passage_chars,
                         critic_max_output_tokens=self.settings.critic_max_output_tokens,
                         generation_max_output_tokens=(self.provider.config.max_output_tokens
                             if isinstance(self.provider, AnthropicProvider) else getattr(self,
@@ -1078,7 +1082,7 @@ def _provider(settings, *, allow_fixture):
             raise RuntimeConfigurationError('Live mode requires positive RAG_BUDGET_USD, RAG_INPUT_PRICE and RAG_OUTPUT_PRICE.')
         config = AnthropicConfig(model=settings.model, allow_paid=True, budget_usd=settings.budget_usd,
             input_usd_per_million=settings.input_price, output_usd_per_million=settings.output_price,
-            max_output_tokens=settings.model_max_output_tokens, timeout_seconds=min(30, settings.max_seconds))
+            max_output_tokens=settings.model_max_output_tokens, timeout_seconds=min(max(30, settings.critic_max_output_tokens // 70), settings.max_seconds))
         provider = AnthropicProvider(config)
     elif settings.mode == 'fixture' and allow_fixture:
         provider = FixtureProvider()

@@ -49,12 +49,21 @@ RECORD = ROOT / "evaluation/agent_development/20261021.json"
 # Planned configurations (docs/CRITIC_EVIDENCE_EXPERIMENTS.md). "A" is main as released; every
 # other entry changes only the settings it lists. Longer excerpts need a larger context and
 # token allowance, or most of each excerpt would be cropped: 8 x 6,000 = 48,000 characters.
-MAIN = {"RAG_PASSAGE_CHARS": "", "RAG_READ_MORE_CHARS": "3000", "RAG_CLARIFICATION": "true",
+MAIN = {"RAG_PASSAGE_CHARS": "", "RAG_CONTEXT_PASSAGE_CHARS": "", "RAG_READ_MORE_CHARS": "3000", "RAG_CLARIFICATION": "true",
         "RAG_MATCHING_SOURCE": "false", "RAG_EVIDENCE_DOC_LIMIT": "8",
         "RAG_MODEL_MAX_OUTPUT_TOKENS": "1024", "RAG_CRITIC_MAX_OUTPUT_TOKENS": "2048",
         "RAG_MAX_TOKENS": "16000", "RAG_MAX_CONTEXT_CHARS": "24000", "RAG_MAX_ROUNDS": "2",
         "RAG_TOP_K": "5"}
-LONG = {"RAG_PASSAGE_CHARS": "6000", "RAG_MAX_CONTEXT_CHARS": "48000", "RAG_MAX_TOKENS": "32000"}
+# Runs 4-11 as measured on 2026-11-30: excerpts were cut at 6,000 characters, but context
+# selection still trimmed each to 3,000 for the critic (the port was incomplete), so these
+# runs measured mainly a larger token allowance, which lets the critic see more documents.
+LONG = {"RAG_PASSAGE_CHARS": "6000", "RAG_CONTEXT_PASSAGE_CHARS": "3000",
+        "RAG_MAX_CONTEXT_CHARS": "48000", "RAG_MAX_TOKENS": "32000"}
+# Reliability fixes: room for a long critic checklist and a long answer. The evidence budget
+# is the token allowance minus this reserved output, so each fixed preset adds the same
+# 5,120 tokens to its allowance, keeping the evidence the critic sees unchanged.
+FIXES = {"RAG_CRITIC_MAX_OUTPUT_TOKENS": "4096", "RAG_MODEL_MAX_OUTPUT_TOKENS": "2048",
+         "RAG_REPAIR_CRITIC_OUTPUT": "true"}
 BEST = {**LONG, "RAG_MATCHING_SOURCE": "true", "RAG_MODEL_MAX_OUTPUT_TOKENS": "2048"}
 CONFIGS = {
     "A": ("main as is", {}),
@@ -69,6 +78,13 @@ CONFIGS = {
     "9": ("7 without clarification", {**BEST, "RAG_CLARIFICATION": "false"}),
     "10": ("4 with 5 documents", {**LONG, "RAG_EVIDENCE_DOC_LIMIT": "5"}),
     "11": ("4 + matching-source rule", {**LONG, "RAG_MATCHING_SOURCE": "true"}),
+    # With the reliability fixes. Critic evidence: A2 3 documents (~9,000 characters), 10b 5 x
+    # 3,000, 12 5 x 6,000 (needs a 43,000-token allowance: 30,000 characters + 12,168 reserved).
+    "A2": ("main + fixes", {**FIXES, "RAG_MAX_TOKENS": "21120"}),
+    "10b": ("10 + fixes (5 docs, 3,000-char trim)", {**LONG, **FIXES, "RAG_EVIDENCE_DOC_LIMIT": "5",
+                                                       "RAG_MAX_TOKENS": "37120"}),
+    "12": ("real 6,000-char excerpts, 5 docs + fixes", {**LONG, **FIXES, "RAG_CONTEXT_PASSAGE_CHARS": "6000",
+                                                        "RAG_EVIDENCE_DOC_LIMIT": "5", "RAG_MAX_TOKENS": "43000"}),
 }
 
 
@@ -353,7 +369,8 @@ def main():
     provider = AnthropicProvider(AnthropicConfig(
         model=settings.model, allow_paid=True, budget_usd=args.budget_usd,
         input_usd_per_million=settings.input_price, output_usd_per_million=settings.output_price,
-        max_output_tokens=max_output, timeout_seconds=min(30, settings.max_seconds)))
+        max_output_tokens=max_output, timeout_seconds=min(max(30, getattr(settings, 'critic_max_output_tokens', 2048) // 70),
+                                                 settings.max_seconds)))
     arms = {"no reranker": Runtime(settings, plain_retriever, provider)}
     if reranked_settings:
         arms["reranker"] = Runtime(reranked_settings, reranked_retriever, provider)
@@ -362,7 +379,7 @@ def main():
     extras = {name: getattr(settings, name) for name in (
         "evidence_doc_limit", "critic_max_output_tokens") if name in fields}
     experiment = {name: getattr(settings, name, None) for name in (
-        "passage_chars", "read_more_chars", "clarification", "matching_source")}
+        "passage_chars", "context_passage_chars", "read_more_chars", "clarification", "matching_source")}
     print(f"Run: {label or 'current settings'}; " + ", ".join(f"{k} {v}" for k, v in experiment.items()))
     print((f"Reranker: {args.reranker}, {args.rerank_k} candidates, up to {args.rerank_max_windows} "
            "windows each" if reranked_settings else "No reranker")
