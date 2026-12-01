@@ -166,9 +166,26 @@ Remaining errors: the critic's reply cut off at 2,048 tokens (`qst_0445` in ever
 `qst_0212`), an answer cut off at 1,024 tokens (`qst_0445` in run 10), a critic fact without
 claims (`qst_0305`). These are what the reliability fixes address.
 
-### Next (planned)
+### Phase 2: confirmation on 50 unseen questions (`--count 215 --start 165`), 2026-12-01
 
-| Step | Run | Questions |
-|---|---|---|
-| Do real 6,000-character excerpts help on top of more documents? | 12 vs 10: **yes** (done) | the same first 50 (`--count 145 --start 95`) |
-| Confirm the winner | A2 vs 12 | 50 unseen (`--count 215 --start 165`) |
+Both runs with the reliability fixes, so they differ only in the evidence the critic sees:
+A2 3 documents × 3,000 characters (about 9,000), run 12 5 documents × 6,000 (30,000).
+
+| Run | Answered | Correct | Partly | Useful | Wrong | Clarification | Insufficient | Error | Median / longest | Cost per question |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A2: `main` + fixes | 34 | 14 | 12 | 26 | 8 | 13 | 3 | 0 | 30.5 s / 45 s | 1.4 cents |
+| **12: 6,000-character excerpts, 5 documents + fixes** | **40** | **21** | 13 | **34** | **6** | 9 | 1 | 0 | 30.8 s / 77 s | 2.5 cents |
+
+- Question by question, 14 improved and 3 got worse (a split this lopsided arises by chance about
+  1% of the time). Improvements include answers A2 left unanswered or got wrong (`qst_0022`,
+  `qst_0387`, `qst_0395`, `qst_0410`, `qst_0452`); worse: `qst_0208`, `qst_0115`, `qst_0251`.
+- Five questions are wrong in both runs (`qst_0150`, `qst_0179`, `qst_0182`, `qst_0204`,
+  `qst_0250`): mostly a lookalike document or a wrong value, which more evidence does not fix.
+- Both declined all 4 info-not-found questions. Neither run had an error; the format repair fired
+  5 times in A2 (`supported_without_citation`), each of which would have been an error in `main`.
+- Run 12 made follow-up searches on 4 questions (2–3 searches, up to 77 s); none exceeded 120 s.
+
+**Conclusion:** the improvement held on unseen questions. Recommended for the final system:
+the reliability fixes, plus 6,000-character excerpts shown in full to the critic, 5 documents,
+a 43,000-token allowance and a 48,000-character context (preset 12). The final split (100
+questions) stays untouched for one last measurement of the chosen system.
