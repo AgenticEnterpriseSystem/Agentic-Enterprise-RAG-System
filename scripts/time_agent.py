@@ -67,6 +67,8 @@ CONFIGS = {
     "7": ("6,000 + matching source + 2,048 out", BEST),
     "8": ("7 with 5 documents", {**BEST, "RAG_EVIDENCE_DOC_LIMIT": "5"}),
     "9": ("7 without clarification", {**BEST, "RAG_CLARIFICATION": "false"}),
+    "10": ("4 with 5 documents", {**LONG, "RAG_EVIDENCE_DOC_LIMIT": "5"}),
+    "11": ("4 + matching-source rule", {**LONG, "RAG_MATCHING_SOURCE": "true"}),
 }
 
 

@@ -17,6 +17,7 @@ each. Examples:
 
     python scripts/grade_answers.py .cache/agent-timing/*/results.json
     python scripts/grade_answers.py run-A/results.json run-4/results.json --by-question
+    python scripts/grade_answers.py run-A/results.json run-4/results.json run-10/results.json --common
 """
 import argparse
 import hashlib
@@ -147,6 +148,8 @@ def main():
     parser.add_argument("--budget-usd", type=float, default=0.5, help="Spending cap for grading calls")
     parser.add_argument("--regrade", action="store_true", help="Ignore saved grades and grade again")
     parser.add_argument("--by-question", action="store_true", help="Also print each question's outcome per run")
+    parser.add_argument("--common", action="store_true",
+                        help="Compare only the questions every run has (e.g. a 50-question run against 70-question runs)")
     args = parser.parse_args()
 
     gold = load_gold()
@@ -162,6 +165,11 @@ def main():
         data, records, grades, cost = grade_file(path, gold, judge_factory, args.regrade)
         total += cost
         runs.append((label_of(data, path), data, records, grades))
+    if args.common:
+        shared = set.intersection(*({r["question_id"] for r in records} for _, _, records, _ in runs))
+        runs = [(label, data, [r for r in records if r["question_id"] in shared], grades)
+                for label, data, records, grades in runs]
+        print(f"\nComparing only the {len(shared)} questions all {len(runs)} runs have.")
 
     print(f"\nGrading cost this time: ${total:.3f}\n")
     header = (f"{'run':34} {'n':>3} {'answered':>8} {'correct':>7} {'partly':>6} {'wrong':>5} "
