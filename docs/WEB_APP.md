@@ -199,16 +199,20 @@ Documents, logins and grants are kept.
 
 ## Settings
 
-Set these in `.env.local`, then run `up`.
+Set these in `.env.local`, then run `up`. The defaults are configuration 12 from
+[the critic and evidence experiments](CRITIC_EVIDENCE_EXPERIMENTS.md), adopted on
+2 December 2026; `RAG_PASSAGE_CHARS=off` with 8 documents, 24,000 characters and
+16,000 tokens restores the earlier release settings.
 
 | Setting | Default | What it limits |
 | --- | --- | --- |
-| `RAG_EVIDENCE_DOC_LIMIT` | 8 (also 5 or 10) | Unique documents given to the critic and generator |
+| `RAG_EVIDENCE_DOC_LIMIT` | 5 (also 8 or 10) | Unique documents given to the critic and generator |
+| `RAG_PASSAGE_CHARS` | 6,000 (`off` keeps 3,000-character slices) | Characters per search result, re-cut from the whole document around the match |
 | `RAG_TOP_K` | 5 | Native row limit |
-| `RAG_MAX_CONTEXT_CHARS` | 24,000 | Evidence characters |
-| `RAG_CRITIC_MAX_OUTPUT_TOKENS` | 2,048 | Critic output |
-| `RAG_MODEL_MAX_OUTPUT_TOKENS` | 1,024 | Router and generator output |
-| `RAG_MAX_TOKENS` | 16,000 | Total tokens for one question |
+| `RAG_MAX_CONTEXT_CHARS` | 48,000 | Evidence characters |
+| `RAG_CRITIC_MAX_OUTPUT_TOKENS` | 4,096 | Critic output |
+| `RAG_MODEL_MAX_OUTPUT_TOKENS` | 2,048 | Router and generator output |
+| `RAG_MAX_TOKENS` | 43,000 | Total tokens for one question |
 | `RAG_MAX_ROUNDS` | 2 | Search rounds |
 | `RAG_MAX_SECONDS` | 120 | Agent run time |
 | `RAG_REQUEST_TIMEOUT_SECONDS` | 180 | How long the HTTP request waits |

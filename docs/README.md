@@ -15,6 +15,7 @@ understand it first, read [How the system works](SYSTEM.md).
 | [Dataset](DATA_CARD.md) | Where the documents come from and what they contain |
 | [Retriever](model_card_hybrid_retriever.md) | Keyword search, embeddings, ranking settings and measured retrieval results |
 | [Full-corpus guide](FULL_CORPUS.md) | Prepare the full dataset; earlier retrieval experiments |
+| [Critic and evidence experiments](CRITIC_EVIDENCE_EXPERIMENTS.md) | Why configuration 12 (5 documents of 6,000 characters) is the default since 2 December 2026, and the runs behind it |
 | [Evaluation](EVALUATION.md) | Test search, the agent and answers separately |
 | [Human-versus-LLM answer review](ANSWER_REVIEW.md) | Grade saved answers yourself, then compare with machine grades |
 | [Historical answer baseline](ANSWER_EVALUATION.md) | The older BM25/GPT-OSS answers and same-model judge |

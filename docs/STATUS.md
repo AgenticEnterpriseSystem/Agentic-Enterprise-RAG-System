@@ -141,6 +141,11 @@ one.
 | Database idle transaction / statement / lock | 15 / 5 / 2 seconds |
 | Native math-library threads | 1 per pool |
 
+Since 2 December 2026 the defaults are configuration 12 from
+[the critic and evidence experiments](CRITIC_EVIDENCE_EXPERIMENTS.md): 5 documents of
+6,000 characters, a 48,000-character context, 43,000 tokens per question and 2,048 / 4,096
+output tokens. The checks above were made with the settings in this table.
+
 The process spending counter resets on restart. It is not a billing limit. These
 are recorded settings, not a price quote or approval for new paid runs.
 

@@ -146,10 +146,11 @@ browser holds a session, not database credentials or grants.
 
 | Limit | Value |
 | --- | --- |
-| Evidence characters | 24,000 (bodies and native JSON, not the whole prompt) |
-| Model tokens per question | 16,000 (inputs and outputs) |
-| Critic output | 2,048 tokens |
-| Router / answer output | 1,024 tokens each |
+| Evidence documents | 5 unique documents, each a 6,000-character excerpt |
+| Evidence characters | 48,000 (bodies and native JSON, not the whole prompt) |
+| Model tokens per question | 43,000 (inputs and outputs) |
+| Critic output | 4,096 tokens |
+| Router / answer output | 2,048 tokens each |
 | HTTP wait | 180 seconds |
 | Idle database transaction | 15 seconds (library default 5) |
 | SQL statement / lock wait | 5 seconds / at most 2 seconds |

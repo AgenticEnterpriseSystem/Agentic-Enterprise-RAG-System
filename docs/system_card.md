@@ -50,7 +50,7 @@ Profiles:
 4. **Models.** The router, critic and generator get the question and bounded permitted evidence. They do not get the whole corpus, passwords, cookies or API keys.
 5. **Release.** The app rechecks access, source identity and citation membership. These checks show source identity and access, not that every claim is true.
 
-Evidence ceiling: 8 unique documents (configurable to 5, 8 or 10) and 24,000 evidence characters. Prompt text adds more.
+Evidence ceiling: 5 unique documents (configurable to 5, 8 or 10), each a 6,000-character excerpt, and 48,000 evidence characters. Prompt text adds more.
 
 Live calls send questions and selected evidence to Anthropic, under its retention policy. Local deletion does not delete remote copies. Setup may download source data, dependencies and model weights.
 
@@ -85,12 +85,12 @@ The frontend stores no answers, evidence or passwords in local or session storag
 | Concurrent expensive queries | 1 | Server admission |
 | Agent run time | 120 s | `RAG_MAX_SECONDS` |
 | HTTP wait | 180 s | `RAG_REQUEST_TIMEOUT_SECONDS` |
-| Tokens per question | 16,000 | `RAG_MAX_TOKENS` |
-| Critic output | 2,048 tokens | `RAG_CRITIC_MAX_OUTPUT_TOKENS` |
-| Router/generator output | 1,024 tokens | `RAG_MODEL_MAX_OUTPUT_TOKENS` |
+| Tokens per question | 43,000 | `RAG_MAX_TOKENS` |
+| Critic output | 4,096 tokens | `RAG_CRITIC_MAX_OUTPUT_TOKENS` |
+| Router/generator output | 2,048 tokens | `RAG_MODEL_MAX_OUTPUT_TOKENS` |
 | Search rounds | 2 | `RAG_MAX_ROUNDS` |
-| Shared context | 8 documents / 24,000 characters | `RAG_EVIDENCE_DOC_LIMIT`, `RAG_MAX_CONTEXT_CHARS` |
-| Text results per query | Up to 8 | `RAG_TOP_K`, `RAG_EVIDENCE_DOC_LIMIT` |
+| Shared context | 5 documents of 6,000 characters / 48,000 characters | `RAG_EVIDENCE_DOC_LIMIT`, `RAG_PASSAGE_CHARS`, `RAG_MAX_CONTEXT_CHARS` |
+| Text results per query | Up to 5 | `RAG_TOP_K`, `RAG_EVIDENCE_DOC_LIMIT` |
 | Native row limit | 5 | `RAG_TOP_K` |
 | Cost per question | $0.10 | `RAG_QUESTION_BUDGET_USD` |
 | Provider cap per process | $0.50 (reviewed local setup) | `RAG_BUDGET_USD` |
