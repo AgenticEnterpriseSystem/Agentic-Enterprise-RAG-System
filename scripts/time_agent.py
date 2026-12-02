@@ -210,6 +210,35 @@ def run_one(runtime, question, mode, expected=()):
     return result
 
 
+RECALL_PARTS = (("recall@5", "references_found_first_search"), ("found", "references_found"),
+                ("shown", "references_shown"), ("cited", "references_cited"))
+
+
+def recall_line(result):
+    """Per-question recall of the run: first search's top results, any search, the critic's
+    evidence in any round, and the answer's citations, as shares of the reference documents."""
+    refs = result.get("references", 0)
+    if "error" in result and "references" not in result:
+        return ""
+    if not refs:
+        return "no reference documents (declining is the right outcome)"
+    return "  ".join(f"{label} {result.get(key, 0) / refs:.2f}" for label, key in RECALL_PARTS)
+
+
+def describe_recall(done):
+    scored = [r for r in done if r.get("references")]
+    if not scored:
+        return
+    mean = lambda key: statistics.mean(r.get(key, 0) / r["references"] for r in scored)
+    hit = lambda key: sum(r.get(key, 0) > 0 for r in scored) / len(scored)
+    print(f"  Recall over {len(scored)} questions with reference documents (share of each question's "
+          "reference documents, averaged):")
+    print("    " + "  ".join(f"{label} {mean(key):.3f}" for label, key in RECALL_PARTS))
+    print("    at least one reference: " + "  ".join(f"{label} {hit(key):.1%}" for label, key in RECALL_PARTS))
+    print("    recall@5: first search's results; found: any search, follow-ups included; shown: in the "
+          "critic's evidence in any round; cited: in the answer's citations")
+
+
 def describe(name, runs, limit, agent_limit):
     done = [r for r in runs if "error" not in r]
     if not done:
@@ -242,6 +271,7 @@ def describe(name, runs, limit, agent_limit):
                  if stopped else f"a limit of {max(seconds):.0f}s would let all of them finish"))
     else:
         print(f"  -> all {len(done)} finished within {limit:.0f}s (longest {max(seconds):.0f}s)")
+    describe_recall(done)
     explain(done)
 
 
@@ -414,6 +444,8 @@ def main():
                                                f"{result['status']}")
                 print(f"{index:>2}/{len(wanted)} {qid} {mode:8} {arm:11} {result['seconds']:6.1f}s  {note}",
                       flush=True)
+                if recall_line(result):
+                    print(f"      {recall_line(result)}", flush=True)
                 stopped = stopped or result.get("error") == "spending_limit"
             if stopped:
                 break

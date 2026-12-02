@@ -73,9 +73,11 @@ def critic_context(retriever, question, user, results, count, budget, chars):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--count", type=int, help="Only the first N scored development questions")
-    parser.add_argument("--output", type=Path, default=ROOT / ".cache/context-metrics/metrics.json")
+    parser.add_argument("--count", type=int, help="Only the first N scored questions")
+    parser.add_argument("--split", default="development", choices=["development", "calibration", "final"])
+    parser.add_argument("--output", type=Path, help="Default .cache/context-metrics/<split>.json")
     args = parser.parse_args()
+    args.output = args.output or ROOT / f".cache/context-metrics/{args.split}.json"
 
     os.environ.update(build_environment(ROOT, os.environ, "hybrid"))
     # The plain hybrid retriever (main's excerpts); each setting is applied below.
@@ -87,9 +89,9 @@ def main():
 
     settings = WebSettings.from_env()
     questions = [q for q in load_questions(ROOT / ".cache/corpus/questions.jsonl", ROOT / "evaluation/splits.json",
-                                           "development") if q["expected_doc_ids"]]
+                                           args.split) if q["expected_doc_ids"]]
     questions = questions[:args.count] if args.count else questions
-    print(f"Loading the indexes (a few minutes); {len(questions)} scored development questions...", flush=True)
+    print(f"Loading the indexes (a few minutes); {len(questions)} scored {args.split} questions...", flush=True)
     retriever = load_retriever(settings)
     user = UserContext(user_id="metrics", allowed_doc_ids=frozenset(retriever.doc_ids))
     documents = load_documents(Path(settings.corpus), {d for q in questions for d in q["expected_doc_ids"]})
@@ -118,7 +120,7 @@ def main():
               + f"  ({elapsed / index:.0f}s per question)", flush=True)
 
     mean = lambda key: statistics.mean(r[key] for r in rows)
-    print(f"\nRetrieval (the same search in both settings), {len(rows)} scored development questions:")
+    print(f"\nRetrieval (the same search in both settings), {len(rows)} scored {args.split} questions:")
     print("  " + "  ".join(f"Recall@{k} {mean(f'recall@{k}'):.3f}" for k in RANKS)
           + f"  nDCG@10 {mean('ndcg@10'):.3f}  MRR@10 {mean('mrr@10'):.3f}  hit@5 {mean('hit@5'):.3f}")
 
