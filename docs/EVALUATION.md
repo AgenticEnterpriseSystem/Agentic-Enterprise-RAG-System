@@ -504,6 +504,25 @@ The larger context did what it was meant to: both previously dropped references 
 
 **Phase 1: rewrite + subject gate (rewrite anchors) + 48,000-character context + 40,000-token budget + 2 rounds** (same 25 questions; agent $0.648, judge $0.020; [aggregate file](../evaluation/agent_development/20261125-live-phase1-attribution.json)): 7 correct, 3 partly, 7 wrong; 3 clarifications, 3 round-limit partial answers, 1 critic error. The gate fired on 16 critic decisions and did not fix the look-alike problem: the four wrong answers with the reference in view (`qst_0211`, `qst_0280`, `qst_0188`, `qst_0087`) all survived, because for prose-subject questions the rewrite extracted no anchors at all, and where it did, the look-alike passage names the same subject (the wrongness is a default versus an enterprise option, a new design versus an older one, which no subject check can see). It also caused one regression: `qst_0003`, correct in every other run, was downgraded because the anchor "Kappa-style elevation scale" did not appear token-for-token in the right passage, which sent the agent on a fruitless second search and ended in a partial answer. **Not adopted.** The remaining look-alike errors are value-level conflicts between two passages that both discuss the requested fact; the critic's own `conflicting` status is the mechanism meant for that, and whether it fires on real passages is the next thing to test in the harness (`real_conflict` is already a case). Across all runs today the configuration with the most correct answers is rewrite + 48k context (8 of 25) and the one with the fewest wrong is rewrite alone (5 of 25); none yet meets both.
 
+**Configuration 12 with and without rewrite, December 2, 2026, 50 unseen development questions** (`time_agent.py --config 12` and `--config 13`, `--count 215 --start 165`, the sample of `hira/testing`'s Phase 2; Haiku 4.5; agent $1.26 and $1.31, judge $0.05 and $0.04; [aggregate file](../evaluation/agent_development/20261202-live-config12-vs-13-50-unseen.json)). Configuration 12 is the merged default: 6,000-character excerpts shown whole to the critic, 5 documents, a 43,000-token allowance and 48,000-character context, 2,048 / 4,096 output tokens, critic-reply repair on. Run 13 adds `RAG_QUERY_REWRITE=true` and nothing else.
+
+| | 12: configuration 12 | 13: 12 + rewrite |
+| --- | ---: | ---: |
+| Answered | 40 | 37 |
+| Correct / partly / wrong | 21 / 13 / 6 | 24 / 8 / 5 |
+| Clarification / insufficient / error | 9 / 1 / 0 | 9 / 4 / 0 |
+| Reference found by some search (of 45 questions that have one) | 35 | 37 |
+| Reference in the critic's context | 35 | 35 |
+| Answers citing a reference | 33 | 30 |
+| Wrong answers whose reference no search found | 6 of 6 | 5 of 5 |
+| Searches per question | 1.1 | 4.2 |
+| Median / longest seconds | 18.6 / 47 | 22.7 / 49 |
+| Cost per question | 2.5 cents | 2.6 cents |
+
+Run 12 reproduced `hira/testing`'s Phase 2 numbers exactly (40 answered, 21 / 13 / 6, 9 clarifications, 1 insufficient). With rewrite, 4 questions improved (two partly-correct answers became correct, one clarification became a correct answer, one wrong answer became "insufficient evidence") and 3 got worse (one partly-correct answer became a clarification; two ended on the token allowance after the critic, shown a different five documents, judged the first round insufficient). Five questions are wrong in both runs, and in both runs every wrong answer is one whose reference document no search found, so the critic accepted a look-alike. Rewrite found a reference for two more questions, but neither reached the critic: the five-document selection dropped them, the "fusion neutralized by truncation" pattern again. The critic-reply repair fired once and twice, each time to shorten a clarification question. The improvements and losses are within the run-to-run noise of 2 to 3 answers per 25 questions.
+
+**Not adopted as a default.** Rewrite stays behind `RAG_QUERY_REWRITE`. Two settings work against it on configuration 12: the 43,000-token allowance is sized for one search round and runs out when rewrite's fuller first round leads to a second, and the five-document cap discards what the extra searches find. A fairer test would raise the allowance for the rewrite arm and compare at 8 documents; the retrieval harness above suggests the gain would still be a few questions in 50.
+
 **Result, November 19, 2026** (`claude-haiku-4-5-20251001`, 40 calls, $0.119; [aggregate file](../evaluation/agent_development/20261119-critic-coverage.json)):
 
 | | `own` checklist | `given` checklist |

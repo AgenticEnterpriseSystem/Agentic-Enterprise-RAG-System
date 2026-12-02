@@ -1,0 +1,166 @@
+{
+  "run": "20261202-config12-vs-13-50-unseen",
+  "split": "development",
+  "sample": "--count 215 --start 165 (the 50 questions of hira/testing's Phase 2)",
+  "runs": {
+    "12": {
+      "label": "12: real 6,000-char excerpts, 5 docs + fixes",
+      "config": "12",
+      "code_commit": "40853dd",
+      "model": "claude-haiku-4-5-20251001",
+      "questions": 50,
+      "settings": {
+        "passage_chars": 6000,
+        "context_passage_chars": 6000,
+        "evidence_doc_limit": 5,
+        "max_tokens": 43000,
+        "max_context_chars": 48000,
+        "max_output_tokens": 2048,
+        "critic_max_output_tokens": 4096,
+        "read_more_chars": 3000,
+        "clarification": true,
+        "matching_source": false,
+        "repair_critic_output": true,
+        "query_rewrite": false,
+        "subject_gate": false,
+        "max_rounds": 2,
+        "top_k": 5,
+        "max_seconds": 200.0,
+        "app_max_seconds": 120.0
+      },
+      "answered": 40,
+      "grades": {
+        "correct": 21,
+        "partly": 13,
+        "wrong": 6,
+        "ungraded": 0
+      },
+      "useful": 34,
+      "outcomes": {
+        "clarification": 9,
+        "insufficient": 1,
+        "error": 0
+      },
+      "wrong_by_stage": {
+        "never_retrieved": 6
+      },
+      "reference_found_by_any_search": 35,
+      "reference_shown_to_critic": 35,
+      "reference_cited": 33,
+      "questions_with_references": 45,
+      "no_reference_questions": {
+        "total": 5,
+        "declined": 4
+      },
+      "searches": {
+        "questions_with_second_critic_round": 14,
+        "total": 57
+      },
+      "median_seconds": 18.6,
+      "longest_seconds": 47.3,
+      "over_app_limit": 0,
+      "agent_cost_usd": 1.2611,
+      "critic_repairs_logged": {
+        "clarification_length": 1
+      },
+      "judge_cost_usd": 0.049
+    },
+    "13": {
+      "label": "13: 12 + query rewrite",
+      "config": "13",
+      "code_commit": "40853dd",
+      "model": "claude-haiku-4-5-20251001",
+      "questions": 50,
+      "settings": {
+        "passage_chars": 6000,
+        "context_passage_chars": 6000,
+        "evidence_doc_limit": 5,
+        "max_tokens": 43000,
+        "max_context_chars": 48000,
+        "max_output_tokens": 2048,
+        "critic_max_output_tokens": 4096,
+        "read_more_chars": 3000,
+        "clarification": true,
+        "matching_source": false,
+        "repair_critic_output": true,
+        "query_rewrite": true,
+        "subject_gate": false,
+        "max_rounds": 2,
+        "top_k": 5,
+        "max_seconds": 200.0,
+        "app_max_seconds": 120.0
+      },
+      "answered": 37,
+      "grades": {
+        "correct": 24,
+        "partly": 8,
+        "wrong": 5,
+        "ungraded": 0
+      },
+      "useful": 32,
+      "outcomes": {
+        "clarification": 9,
+        "insufficient": 4,
+        "error": 0
+      },
+      "wrong_by_stage": {
+        "never_retrieved": 5
+      },
+      "reference_found_by_any_search": 37,
+      "reference_shown_to_critic": 35,
+      "reference_cited": 30,
+      "questions_with_references": 45,
+      "no_reference_questions": {
+        "total": 5,
+        "declined": 4
+      },
+      "searches": {
+        "questions_with_second_critic_round": 14,
+        "total": 208
+      },
+      "median_seconds": 22.7,
+      "longest_seconds": 48.6,
+      "over_app_limit": 0,
+      "agent_cost_usd": 1.3067,
+      "critic_repairs_logged": {
+        "clarification_length": 2
+      },
+      "judge_cost_usd": 0.042
+    }
+  },
+  "comparison_13_vs_12": {
+    "scale": "correct > partly > unanswered (clarification, insufficient, error) > wrong",
+    "improved": [
+      "qst_0115",
+      "qst_0179",
+      "qst_0208",
+      "qst_0346"
+    ],
+    "worse": [
+      "qst_0353",
+      "qst_0365",
+      "qst_0405"
+    ],
+    "same": 43,
+    "wrong_in_both": [
+      "qst_0150",
+      "qst_0182",
+      "qst_0204",
+      "qst_0250",
+      "qst_0251"
+    ],
+    "outcome_pairs_12_to_13": {
+      "clarification -> clarification": 7,
+      "clarification -> correct": 1,
+      "clarification -> insufficient": 1,
+      "correct -> correct": 21,
+      "insufficient -> clarification": 1,
+      "partly -> clarification": 1,
+      "partly -> correct": 2,
+      "partly -> insufficient": 2,
+      "partly -> partly": 8,
+      "wrong -> insufficient": 1,
+      "wrong -> wrong": 5
+    }
+  }
+}
