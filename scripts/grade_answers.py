@@ -52,9 +52,11 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["verdict
 def load_gold():
     from src.evaluation.run_retrieval import load_questions
 
-    questions = load_questions(ROOT / ".cache/corpus/questions.jsonl", ROOT / "evaluation/splits.json",
-                               "development")
-    return {q["question_id"]: q for q in questions}
+    gold = {}
+    for split in ("development", "calibration", "final"):
+        gold.update({q["question_id"]: q for q in load_questions(
+            ROOT / ".cache/corpus/questions.jsonl", ROOT / "evaluation/splits.json", split)})
+    return gold
 
 
 def make_judge(budget_usd):

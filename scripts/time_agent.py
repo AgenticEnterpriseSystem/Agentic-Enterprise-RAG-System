@@ -89,9 +89,14 @@ CONFIGS = {
 
 
 def question_ids(args, development):
-    """The record's questions first, then a fixed sample of other development questions."""
+    """The record's questions first, then a fixed sample of other development questions.
+
+    On another split (--split calibration), its questions in ID order, without sampling.
+    """
     if args.question_ids:
         return args.question_ids
+    if args.split != "development":
+        return sorted(development)[args.start:args.count]
     record = json.loads(RECORD.read_text())
     chosen = [case["question_id"] for case in record["experiments"][0]["cases"]][: args.count]
     others = sorted(set(development) - set(chosen))
@@ -299,6 +304,9 @@ def main():
     parser.add_argument("--question-ids", nargs="+", help="Development question IDs (default: the 2026-10-21 record)")
     parser.add_argument("--count", type=int, default=10,
                         help="How many questions (the record's 10, then sampled development questions)")
+    parser.add_argument("--split", default="development", choices=["development", "calibration", "final"],
+                        help="Question split (default development). Calibration and final are for single "
+                             "confirmation runs of chosen settings, never for tuning")
     parser.add_argument("--start", type=int, default=0,
                         help="Skip this many of the selected questions (e.g. --count 120 --start 70 "
                              "runs only the 50 after the first 70)")
@@ -353,11 +361,11 @@ def main():
                                         "rerank_max_windows": args.rerank_max_windows})
                          if "reranker" in wanted_arms else None)
     questions = {q["question_id"]: q for q in load_questions(
-        ROOT / ".cache/corpus/questions.jsonl", ROOT / "evaluation/splits.json", "development")}
+        ROOT / ".cache/corpus/questions.jsonl", ROOT / "evaluation/splits.json", args.split)}
     wanted = question_ids(args, questions)
     missing = [q for q in wanted if q not in questions]
     if missing:
-        parser.error(f"Not development questions: {missing}")
+        parser.error(f"Not {args.split} questions: {missing}")
 
     print("Loading the indexes" + (" and the reranker" if reranked_settings else "")
           + " (a few minutes)...", flush=True)
@@ -415,10 +423,11 @@ def main():
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     output = args.output or ROOT / ".cache/agent-timing" / (
-        stamp + (f"-config-{args.config}" if args.config else ""))
+        stamp + (f"-config-{args.config}" if args.config else "")
+        + (f"-{args.split}" if args.split != "development" else ""))
     output.mkdir(parents=True, exist_ok=True)
     (output / "results.json").write_text(json.dumps({
-        "label": label, "config": args.config, **experiment,
+        "label": label, "config": args.config, "split": args.split, **experiment,
         "question_ids": wanted, "model": settings.model, "max_seconds": settings.max_seconds, "app_max_seconds": limit,
         "device": settings.device, "top_k": settings.top_k, "max_rounds": settings.max_rounds,
         "max_context_chars": settings.max_context_chars, "max_tokens": settings.max_tokens,
