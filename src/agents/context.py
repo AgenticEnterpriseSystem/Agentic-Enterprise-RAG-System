@@ -5,7 +5,7 @@ from collections import Counter
 
 from src.contracts import AggregateEvidence, ContextSelectionStats, Evidence, StructuredRecord, validate_evidence
 from src.generation.generator import evidence_chars, evidence_fingerprint, select_context
-from src.retrieval.passages import bounded_passage, slice_passage
+from src.retrieval.passages import bounded_passage, context_passage_chars, slice_passage
 
 _STOP = frozenset('a an and are as at be by do does for from how i in is it of on or our should that the this to was we what when where which who why with'.split())
 
@@ -214,7 +214,8 @@ def select_agent_context(request, limit, initial_ids, retained=()):
             if not words_by_id[best.citation_id] and not keep_unmatched:
                 break
             # Shorter passages admit several sources rather than one long hit.
-            cap = min(1500, remaining)
+            # Half an excerpt: 1,500 characters at main's default 3,000-character excerpts.
+            cap = min(max(1500, context_passage_chars() // 2), remaining)
             if len(best.chunk.text) > cap and cap >= 128:
                 # Preserve the retrieved passage's lead as well as a query window:
                 # a lead can state scope/priority that a keyword-dense tail omits.

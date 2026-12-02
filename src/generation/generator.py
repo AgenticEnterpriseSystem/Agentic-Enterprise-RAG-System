@@ -135,7 +135,7 @@ def model_context(request, limit):
 
 
 def select_context(request, limit):
-    from src.retrieval.passages import PASSAGE_CHARS, bounded_passage
+    from src.retrieval.passages import bounded_passage, context_passage_chars
 
     selected = []
     remaining = limit
@@ -151,7 +151,7 @@ def select_context(request, limit):
         # Avoid sending a meaningless fragment when the remaining budget is tiny.
         if len(item.chunk.text) > remaining and remaining < 32:
             continue
-        item = bounded_passage(item, request.question, min(PASSAGE_CHARS, remaining))
+        item = bounded_passage(item, request.question, min(context_passage_chars(), remaining))
         selected.append(item)
         remaining -= len(item.chunk.text)
     return selected

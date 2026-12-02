@@ -17,6 +17,7 @@ each. Examples:
 
     python scripts/grade_answers.py .cache/agent-timing/*/results.json
     python scripts/grade_answers.py run-A/results.json run-4/results.json --by-question
+    python scripts/grade_answers.py run-A/results.json run-4/results.json run-10/results.json --common
 """
 import argparse
 import hashlib
@@ -42,7 +43,7 @@ outside knowledge, and ignore citation markers, style and length.
 - wrong: the central claim contradicts or does not match the reference, or the answer is
   about a different customer, incident, project or design than the reference answer.
 
-Return one JSON object: {"verdict": "correct" | "partly" | "wrong", "reason": "<one sentence>"}."""
+Return one JSON object: {"verdict": "correct" | "partly" | "wrong", "reason": "<one sentence, at most 40 words>"}."""
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["verdict", "reason"],
           "properties": {"verdict": {"type": "string", "enum": list(VERDICTS)},
                          "reason": {"type": "string"}}}
@@ -51,9 +52,11 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["verdict
 def load_gold():
     from src.evaluation.run_retrieval import load_questions
 
-    questions = load_questions(ROOT / ".cache/corpus/questions.jsonl", ROOT / "evaluation/splits.json",
-                               "development")
-    return {q["question_id"]: q for q in questions}
+    gold = {}
+    for split in ("development", "calibration", "final"):
+        gold.update({q["question_id"]: q for q in load_questions(
+            ROOT / ".cache/corpus/questions.jsonl", ROOT / "evaluation/splits.json", split)})
+    return gold
 
 
 def make_judge(budget_usd):
@@ -69,19 +72,26 @@ def make_judge(budget_usd):
         sys.exit("Grading needs live-mode settings in .env: RAG_ALLOW_PAID=true, RAG_MODEL, "
                  "ANTHROPIC_API_KEY, RAG_INPUT_PRICE, RAG_OUTPUT_PRICE")
     return AnthropicProvider(AnthropicConfig(
-        model=settings.model, allow_paid=True, budget_usd=budget_usd, max_output_tokens=300,
+        model=settings.model, allow_paid=True, budget_usd=budget_usd, max_output_tokens=1000,
         input_usd_per_million=settings.input_price, output_usd_per_million=settings.output_price,
         timeout_seconds=60))
 
 
-def grade_one(judge, question, answer):
+def grade_one(judge, question, answer, attempts=2):
+    """The judge's verdict; a cut-off or malformed reply is retried once, then left ungraded."""
     prompt = json.dumps({"question": question["question"], "reference_answer": question["gold_answer"],
                          "generated_answer": answer})
-    completion = judge.complete_structured(JUDGE_PROMPT, prompt, SCHEMA)
-    value = json.loads(completion.text)
-    if value.get("verdict") not in VERDICTS:
-        raise ValueError(f"Judge returned {value!r}")
-    return value["verdict"], value.get("reason", ""), completion.usage.estimated_cost_usd or 0
+    spent = 0.0
+    for _ in range(attempts):
+        completion = judge.complete_structured(JUDGE_PROMPT, prompt, SCHEMA)
+        spent += completion.usage.estimated_cost_usd or 0
+        try:
+            value = json.loads(completion.text)
+        except ValueError:
+            continue
+        if isinstance(value, dict) and value.get("verdict") in VERDICTS:
+            return value["verdict"], value.get("reason", ""), spent
+    return "ungraded", "The judge's reply could not be read; re-run with --regrade.", spent
 
 
 def answer_key(record):
@@ -147,6 +157,8 @@ def main():
     parser.add_argument("--budget-usd", type=float, default=0.5, help="Spending cap for grading calls")
     parser.add_argument("--regrade", action="store_true", help="Ignore saved grades and grade again")
     parser.add_argument("--by-question", action="store_true", help="Also print each question's outcome per run")
+    parser.add_argument("--common", action="store_true",
+                        help="Compare only the questions every run has (e.g. a 50-question run against 70-question runs)")
     args = parser.parse_args()
 
     gold = load_gold()
@@ -162,6 +174,11 @@ def main():
         data, records, grades, cost = grade_file(path, gold, judge_factory, args.regrade)
         total += cost
         runs.append((label_of(data, path), data, records, grades))
+    if args.common:
+        shared = set.intersection(*({r["question_id"] for r in records} for _, _, records, _ in runs))
+        runs = [(label, data, [r for r in records if r["question_id"] in shared], grades)
+                for label, data, records, grades in runs]
+        print(f"\nComparing only the {len(shared)} questions all {len(runs)} runs have.")
 
     print(f"\nGrading cost this time: ${total:.3f}\n")
     header = (f"{'run':34} {'n':>3} {'answered':>8} {'correct':>7} {'partly':>6} {'wrong':>5} "
@@ -180,6 +197,7 @@ def main():
         short = {"correct": "OK", "partly": "part", "wrong": "WRONG", "clarification": "clar",
                  "insufficient": "-", "error": "err", "ungraded": "?"}
         ids = list(dict.fromkeys(r["question_id"] for _, _, records, _ in runs for r in records))
+        print("\n* = the answer cited at least one reference document")
         print(f"\n{'question':12} " + " ".join(f"{label[:10]:>10}" for label, *_ in runs))
         for qid in ids:
             cells = []
@@ -187,7 +205,8 @@ def main():
                 record = next((r for r in records if r["question_id"] == qid), None)
                 kind = (None if record is None
                         else outcome(record) or grades.get(answer_key(record), {}).get("verdict", "ungraded"))
-                cells.append(short.get(kind, "") if kind else "")
+                cited = record is not None and record.get("status") == "answered" and record.get("references_cited", 0) > 0
+                cells.append((short.get(kind, "") + ("*" if cited else "")) if kind else "")
             print(f"{qid:12} " + " ".join(f"{cell:>10}" for cell in cells))
 
 

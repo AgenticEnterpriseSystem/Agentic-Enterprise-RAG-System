@@ -49,12 +49,21 @@ RECORD = ROOT / "evaluation/agent_development/20261021.json"
 # Planned configurations (docs/CRITIC_EVIDENCE_EXPERIMENTS.md). "A" is main as released; every
 # other entry changes only the settings it lists. Longer excerpts need a larger context and
 # token allowance, or most of each excerpt would be cropped: 8 x 6,000 = 48,000 characters.
-MAIN = {"RAG_PASSAGE_CHARS": "", "RAG_READ_MORE_CHARS": "3000", "RAG_CLARIFICATION": "true",
+MAIN = {"RAG_PASSAGE_CHARS": "off", "RAG_CONTEXT_PASSAGE_CHARS": "off", "RAG_READ_MORE_CHARS": "3000", "RAG_CLARIFICATION": "true",
         "RAG_MATCHING_SOURCE": "false", "RAG_EVIDENCE_DOC_LIMIT": "8",
         "RAG_MODEL_MAX_OUTPUT_TOKENS": "1024", "RAG_CRITIC_MAX_OUTPUT_TOKENS": "2048",
         "RAG_MAX_TOKENS": "16000", "RAG_MAX_CONTEXT_CHARS": "24000", "RAG_MAX_ROUNDS": "2",
         "RAG_TOP_K": "5"}
-LONG = {"RAG_PASSAGE_CHARS": "6000", "RAG_MAX_CONTEXT_CHARS": "48000", "RAG_MAX_TOKENS": "32000"}
+# Runs 4-11 as measured on 2026-11-30: excerpts were cut at 6,000 characters, but context
+# selection still trimmed each to 3,000 for the critic (the port was incomplete), so these
+# runs measured mainly a larger token allowance, which lets the critic see more documents.
+LONG = {"RAG_PASSAGE_CHARS": "6000", "RAG_CONTEXT_PASSAGE_CHARS": "3000",
+        "RAG_MAX_CONTEXT_CHARS": "48000", "RAG_MAX_TOKENS": "32000"}
+# Reliability fixes: room for a long critic checklist and a long answer. The evidence budget
+# is the token allowance minus this reserved output, so each fixed preset adds the same
+# 5,120 tokens to its allowance, keeping the evidence the critic sees unchanged.
+FIXES = {"RAG_CRITIC_MAX_OUTPUT_TOKENS": "4096", "RAG_MODEL_MAX_OUTPUT_TOKENS": "2048",
+         "RAG_REPAIR_CRITIC_OUTPUT": "true"}
 BEST = {**LONG, "RAG_MATCHING_SOURCE": "true", "RAG_MODEL_MAX_OUTPUT_TOKENS": "2048"}
 CONFIGS = {
     "A": ("main as is", {}),
@@ -67,13 +76,27 @@ CONFIGS = {
     "7": ("6,000 + matching source + 2,048 out", BEST),
     "8": ("7 with 5 documents", {**BEST, "RAG_EVIDENCE_DOC_LIMIT": "5"}),
     "9": ("7 without clarification", {**BEST, "RAG_CLARIFICATION": "false"}),
+    "10": ("4 with 5 documents", {**LONG, "RAG_EVIDENCE_DOC_LIMIT": "5"}),
+    "11": ("4 + matching-source rule", {**LONG, "RAG_MATCHING_SOURCE": "true"}),
+    # With the reliability fixes. Critic evidence: A2 3 documents (~9,000 characters), 10b 5 x
+    # 3,000, 12 5 x 6,000 (needs a 43,000-token allowance: 30,000 characters + 12,168 reserved).
+    "A2": ("main + fixes", {**FIXES, "RAG_MAX_TOKENS": "21120"}),
+    "10b": ("10 + fixes (5 docs, 3,000-char trim)", {**LONG, **FIXES, "RAG_EVIDENCE_DOC_LIMIT": "5",
+                                                       "RAG_MAX_TOKENS": "37120"}),
+    "12": ("real 6,000-char excerpts, 5 docs + fixes", {**LONG, **FIXES, "RAG_CONTEXT_PASSAGE_CHARS": "6000",
+                                                        "RAG_EVIDENCE_DOC_LIMIT": "5", "RAG_MAX_TOKENS": "43000"}),
 }
 
 
 def question_ids(args, development):
-    """The record's questions first, then a fixed sample of other development questions."""
+    """The record's questions first, then a fixed sample of other development questions.
+
+    On another split (--split calibration), its questions in ID order, without sampling.
+    """
     if args.question_ids:
         return args.question_ids
+    if args.split != "development":
+        return sorted(development)[args.start:args.count]
     record = json.loads(RECORD.read_text())
     chosen = [case["question_id"] for case in record["experiments"][0]["cases"]][: args.count]
     others = sorted(set(development) - set(chosen))
@@ -187,6 +210,35 @@ def run_one(runtime, question, mode, expected=()):
     return result
 
 
+RECALL_PARTS = (("recall@5", "references_found_first_search"), ("found", "references_found"),
+                ("shown", "references_shown"), ("cited", "references_cited"))
+
+
+def recall_line(result):
+    """Per-question recall of the run: first search's top results, any search, the critic's
+    evidence in any round, and the answer's citations, as shares of the reference documents."""
+    refs = result.get("references", 0)
+    if "error" in result and "references" not in result:
+        return ""
+    if not refs:
+        return "no reference documents (declining is the right outcome)"
+    return "  ".join(f"{label} {result.get(key, 0) / refs:.2f}" for label, key in RECALL_PARTS)
+
+
+def describe_recall(done):
+    scored = [r for r in done if r.get("references")]
+    if not scored:
+        return
+    mean = lambda key: statistics.mean(r.get(key, 0) / r["references"] for r in scored)
+    hit = lambda key: sum(r.get(key, 0) > 0 for r in scored) / len(scored)
+    print(f"  Recall over {len(scored)} questions with reference documents (share of each question's "
+          "reference documents, averaged):")
+    print("    " + "  ".join(f"{label} {mean(key):.3f}" for label, key in RECALL_PARTS))
+    print("    at least one reference: " + "  ".join(f"{label} {hit(key):.1%}" for label, key in RECALL_PARTS))
+    print("    recall@5: first search's results; found: any search, follow-ups included; shown: in the "
+          "critic's evidence in any round; cited: in the answer's citations")
+
+
 def describe(name, runs, limit, agent_limit):
     done = [r for r in runs if "error" not in r]
     if not done:
@@ -219,6 +271,7 @@ def describe(name, runs, limit, agent_limit):
                  if stopped else f"a limit of {max(seconds):.0f}s would let all of them finish"))
     else:
         print(f"  -> all {len(done)} finished within {limit:.0f}s (longest {max(seconds):.0f}s)")
+    describe_recall(done)
     explain(done)
 
 
@@ -281,6 +334,9 @@ def main():
     parser.add_argument("--question-ids", nargs="+", help="Development question IDs (default: the 2026-10-21 record)")
     parser.add_argument("--count", type=int, default=10,
                         help="How many questions (the record's 10, then sampled development questions)")
+    parser.add_argument("--split", default="development", choices=["development", "calibration", "final"],
+                        help="Question split (default development). Calibration and final are for single "
+                             "confirmation runs of chosen settings, never for tuning")
     parser.add_argument("--start", type=int, default=0,
                         help="Skip this many of the selected questions (e.g. --count 120 --start 70 "
                              "runs only the 50 after the first 70)")
@@ -335,11 +391,11 @@ def main():
                                         "rerank_max_windows": args.rerank_max_windows})
                          if "reranker" in wanted_arms else None)
     questions = {q["question_id"]: q for q in load_questions(
-        ROOT / ".cache/corpus/questions.jsonl", ROOT / "evaluation/splits.json", "development")}
+        ROOT / ".cache/corpus/questions.jsonl", ROOT / "evaluation/splits.json", args.split)}
     wanted = question_ids(args, questions)
     missing = [q for q in wanted if q not in questions]
     if missing:
-        parser.error(f"Not development questions: {missing}")
+        parser.error(f"Not {args.split} questions: {missing}")
 
     print("Loading the indexes" + (" and the reranker" if reranked_settings else "")
           + " (a few minutes)...", flush=True)
@@ -351,7 +407,8 @@ def main():
     provider = AnthropicProvider(AnthropicConfig(
         model=settings.model, allow_paid=True, budget_usd=args.budget_usd,
         input_usd_per_million=settings.input_price, output_usd_per_million=settings.output_price,
-        max_output_tokens=max_output, timeout_seconds=min(30, settings.max_seconds)))
+        max_output_tokens=max_output, timeout_seconds=min(max(30, getattr(settings, 'critic_max_output_tokens', 2048) // 70),
+                                                 settings.max_seconds)))
     arms = {"no reranker": Runtime(settings, plain_retriever, provider)}
     if reranked_settings:
         arms["reranker"] = Runtime(reranked_settings, reranked_retriever, provider)
@@ -360,7 +417,7 @@ def main():
     extras = {name: getattr(settings, name) for name in (
         "evidence_doc_limit", "critic_max_output_tokens") if name in fields}
     experiment = {name: getattr(settings, name, None) for name in (
-        "passage_chars", "read_more_chars", "clarification", "matching_source")}
+        "passage_chars", "context_passage_chars", "read_more_chars", "clarification", "matching_source")}
     print(f"Run: {label or 'current settings'}; " + ", ".join(f"{k} {v}" for k, v in experiment.items()))
     print((f"Reranker: {args.reranker}, {args.rerank_k} candidates, up to {args.rerank_max_windows} "
            "windows each" if reranked_settings else "No reranker")
@@ -387,6 +444,8 @@ def main():
                                                f"{result['status']}")
                 print(f"{index:>2}/{len(wanted)} {qid} {mode:8} {arm:11} {result['seconds']:6.1f}s  {note}",
                       flush=True)
+                if recall_line(result):
+                    print(f"      {recall_line(result)}", flush=True)
                 stopped = stopped or result.get("error") == "spending_limit"
             if stopped:
                 break
@@ -396,10 +455,11 @@ def main():
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     output = args.output or ROOT / ".cache/agent-timing" / (
-        stamp + (f"-config-{args.config}" if args.config else ""))
+        stamp + (f"-config-{args.config}" if args.config else "")
+        + (f"-{args.split}" if args.split != "development" else ""))
     output.mkdir(parents=True, exist_ok=True)
     (output / "results.json").write_text(json.dumps({
-        "label": label, "config": args.config, **experiment,
+        "label": label, "config": args.config, "split": args.split, **experiment,
         "question_ids": wanted, "model": settings.model, "max_seconds": settings.max_seconds, "app_max_seconds": limit,
         "device": settings.device, "top_k": settings.top_k, "max_rounds": settings.max_rounds,
         "max_context_chars": settings.max_context_chars, "max_tokens": settings.max_tokens,

@@ -249,21 +249,33 @@ class _StoreReader:
         self._current(context, guard)
         return self._checked_passage(context, value, filters, candidate=candidate)
 
-    def _materialize(self, context, candidate, query, guard, filters):
-        """Stream the same windows/scoring used by legacy bounded_passage."""
+    def _materialize(self, context, candidate, query, guard, filters, size=PASSAGE_CHARS):
+        """Stream the same windows/scoring used by legacy bounded_passage.
+
+        `size` above the default (RAG_PASSAGE_CHARS) also widens a shorter span, such as a dense
+        passage, evenly around itself within its document, as HybridRetriever.widen does.
+        """
         candidate = self._checked_candidate(context, candidate, filters)
         length = candidate.end_char - candidate.start_char
-        if length <= PASSAGE_CHARS:
+        if size > PASSAGE_CHARS and length < size:
+            text_length = self.catalog[self._positions[candidate.doc_id]].text_length
+            start = max(0, candidate.start_char - (size - length) // 2)
+            end = min(text_length, start + size)
+            start = max(0, end - size)
+            wide = self._checked_candidate(context, candidate.model_copy(update={
+                "start_char": start, "end_char": end}), filters)
+            return self._read(context, wide, guard, filters)
+        if length <= size:
             return self._read(context, candidate, guard, filters)
         terms = set(re.findall(r"\w+", query.lower())) - _STOPWORDS
-        step = max(1, PASSAGE_CHARS // 2)
-        final_start = length - PASSAGE_CHARS
+        step = max(1, size // 2)
+        final_start = length - size
         best, best_score = None, None
         for start in range(0, final_start + step, step):
             start = min(start, final_start)
             absolute = candidate.start_char + start
             window = candidate.model_copy(update={
-                "start_char": absolute, "end_char": absolute + PASSAGE_CHARS,
+                "start_char": absolute, "end_char": absolute + size,
             })
             value = self._read(context, window, guard, filters)
             matches = [word for word in re.findall(r"\w+", value.chunk.text.lower()) if word in terms]
@@ -453,7 +465,9 @@ class StoreHybridRetriever:
             with span('materialize') as materialized:
                 fused = tuple(self.bm25._checked_candidate(context, value, filters) for value in fused)
                 self.bm25._current(context, guard)
-                passages = tuple(self.bm25._materialize(context, value, query, guard, filters) for value in fused)
+                size = config.passage_chars or PASSAGE_CHARS
+                passages = tuple(self.bm25._materialize(context, value, query, guard, filters, size)
+                                 for value in fused)
                 validate_grounded_evidence(context, passages, guard)
                 materialized.set(returned_count=len(passages))
             if self.reranker is not None:
