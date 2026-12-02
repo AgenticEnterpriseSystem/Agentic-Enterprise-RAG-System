@@ -189,3 +189,22 @@ A2 3 documents × 3,000 characters (about 9,000), run 12 5 documents × 6,000 (3
 the reliability fixes, plus 6,000-character excerpts shown in full to the critic, 5 documents,
 a 43,000-token allowance and a 48,000-character context (preset 12). The final split (100
 questions) stays untouched for one last measurement of the chosen system.
+
+### Evidence metrics: 282 development questions (`scripts/context_metrics.py`), 2026-12-02
+
+Offline, no model calls. Search is the same in both settings and reproduced the recorded scores:
+Recall@1 0.426, Recall@3 0.579, Recall@5 0.641, Recall@8 0.715, Recall@10 0.722, nDCG@10 0.604,
+MRR@10 0.597, hit@5 0.706. What differs is the round-1 evidence the critic receives:
+
+| Setting | Documents | Characters | Context recall | Reference shown | Answer facts visible | All facts visible |
+|---|---|---|---|---|---|---|
+| `main` (3 documents × 3,000) | 3.3 | 8,954 | 0.587 | 65.6% | 70.3% | 46.1% |
+| **Final (5 documents × 6,000)** | 5.0 | 25,281 | **0.641** | **70.6%** | **82.0%** | **63.6%** |
+
+269 questions have answer facts in their reference documents. The final settings reach the full
+Recall@5 of search (context recall 0.641), and the questions where the critic can see every fact
+of the gold answer rise from 46% to 64%. By type, context recall rises most for basic (0.648 →
+0.733), project-related (0.472 → 0.553) and semantic questions (0.267 → 0.320); the other types are
+unchanged. The remaining limit is search: in about 29% of questions no reference document is in
+the top 5, mostly reworded (semantic) questions.
+
