@@ -218,3 +218,25 @@ applies the same excerpt size. `RAG_PASSAGE_CHARS=off` restores main's excerpts;
 `scripts/time_agent.py` sets it, so it still reproduces main. An existing `.env` copied from the
 old example keeps the old values until they are removed or updated.
 
+### Calibration check: configuration 12 on 100 calibration questions, 2026-12-02
+
+One run of the chosen settings (now the defaults); calibration had been used only for two search
+checks before. No `main` run on these questions.
+
+| Answered | Correct | Partly | Useful | Wrong | Clarification | Insufficient | Error | Median / longest | Cost per question |
+|---|---|---|---|---|---|---|---|---|---|
+| 82 | 51 | 17 | 68 | 14 | 16 | 2 | 0 | 31 s / 108 s | 2.4 cents |
+
+Recall over the 94 questions with reference documents (share of each question's references):
+first search recall@5 0.656 (the recorded calibration Recall@5 is 0.658), found in any search 0.666,
+shown to the critic 0.666, cited in the answer 0.611; at least one reference shown on 74.5%.
+
+- Useful answers (68%) match run 12 on the 50 unseen development questions (68%).
+- Every reference document found reached the critic (shown = found). Follow-up searches rescued
+  `qst_0007`: no reference in the first search, found by the third, answered correctly.
+- Nine of the 14 wrong answers were given with no reference document shown: the critic accepted a
+  similar document. Two more cited another document although the reference was shown. Wrong
+  answers come mainly from search misses that the critic does not recognise as misses.
+- Three of the four info-not-found questions were declined; `qst_0485` was answered (wrong).
+- No errors, no question over 120 s; the critic repair fired 3 times.
+
