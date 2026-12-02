@@ -11,6 +11,7 @@ in .env or the shell cannot leak into a run:
 
     python scripts/time_agent.py --config A --count 95 --start 70 --max-seconds 200 --budget-usd 2
     python scripts/time_agent.py --config 4 --count 95 --start 70 --max-seconds 200 --budget-usd 2
+    python scripts/time_agent.py --config 13 --count 215 --start 165 --max-seconds 200 --budget-usd 2
 
 To measure how much time questions really need, give the agent more room than the app's limit
 with --max-seconds (at most 300): every question then runs to its natural end, and the report
@@ -53,7 +54,9 @@ MAIN = {"RAG_PASSAGE_CHARS": "off", "RAG_CONTEXT_PASSAGE_CHARS": "off", "RAG_REA
         "RAG_MATCHING_SOURCE": "false", "RAG_EVIDENCE_DOC_LIMIT": "8",
         "RAG_MODEL_MAX_OUTPUT_TOKENS": "1024", "RAG_CRITIC_MAX_OUTPUT_TOKENS": "2048",
         "RAG_MAX_TOKENS": "16000", "RAG_MAX_CONTEXT_CHARS": "24000", "RAG_MAX_ROUNDS": "2",
-        "RAG_TOP_K": "5"}
+        "RAG_TOP_K": "5",
+        # jane/dev switches, pinned off so a .env or shell value cannot leak into a preset run.
+        "RAG_QUERY_REWRITE": "false", "RAG_SUBJECT_GATE": "false"}
 # Runs 4-11 as measured on 2026-11-30: excerpts were cut at 6,000 characters, but context
 # selection still trimmed each to 3,000 for the critic (the port was incomplete), so these
 # runs measured mainly a larger token allowance, which lets the critic see more documents.
@@ -65,6 +68,9 @@ LONG = {"RAG_PASSAGE_CHARS": "6000", "RAG_CONTEXT_PASSAGE_CHARS": "3000",
 FIXES = {"RAG_CRITIC_MAX_OUTPUT_TOKENS": "4096", "RAG_MODEL_MAX_OUTPUT_TOKENS": "2048",
          "RAG_REPAIR_CRITIC_OUTPUT": "true"}
 BEST = {**LONG, "RAG_MATCHING_SOURCE": "true", "RAG_MODEL_MAX_OUTPUT_TOKENS": "2048"}
+# Configuration 12, the default since 2 December 2026 (docs/CRITIC_EVIDENCE_EXPERIMENTS.md).
+TWELVE = {**LONG, **FIXES, "RAG_CONTEXT_PASSAGE_CHARS": "6000", "RAG_EVIDENCE_DOC_LIMIT": "5",
+          "RAG_MAX_TOKENS": "43000"}
 CONFIGS = {
     "A": ("main as is", {}),
     "1": ("A + answer output 2,048", {"RAG_MODEL_MAX_OUTPUT_TOKENS": "2048"}),
@@ -83,8 +89,10 @@ CONFIGS = {
     "A2": ("main + fixes", {**FIXES, "RAG_MAX_TOKENS": "21120"}),
     "10b": ("10 + fixes (5 docs, 3,000-char trim)", {**LONG, **FIXES, "RAG_EVIDENCE_DOC_LIMIT": "5",
                                                        "RAG_MAX_TOKENS": "37120"}),
-    "12": ("real 6,000-char excerpts, 5 docs + fixes", {**LONG, **FIXES, "RAG_CONTEXT_PASSAGE_CHARS": "6000",
-                                                        "RAG_EVIDENCE_DOC_LIMIT": "5", "RAG_MAX_TOKENS": "43000"}),
+    "12": ("real 6,000-char excerpts, 5 docs + fixes", TWELVE),
+    # jane/dev: 12 plus the pre-retrieval query rewrite (RAG_QUERY_REWRITE, one model call before
+    # the first search), the only change against 12.
+    "13": ("12 + query rewrite", {**TWELVE, "RAG_QUERY_REWRITE": "true"}),
 }
 
 
@@ -417,7 +425,8 @@ def main():
     extras = {name: getattr(settings, name) for name in (
         "evidence_doc_limit", "critic_max_output_tokens") if name in fields}
     experiment = {name: getattr(settings, name, None) for name in (
-        "passage_chars", "context_passage_chars", "read_more_chars", "clarification", "matching_source")}
+        "passage_chars", "context_passage_chars", "read_more_chars", "clarification", "matching_source",
+        "repair_critic_output", "query_rewrite", "subject_gate")}
     print(f"Run: {label or 'current settings'}; " + ", ".join(f"{k} {v}" for k, v in experiment.items()))
     print((f"Reranker: {args.reranker}, {args.rerank_k} candidates, up to {args.rerank_max_windows} "
            "windows each" if reranked_settings else "No reranker")
