@@ -302,7 +302,10 @@ def test_real_cli_uses_private_session_exact_snapshot_filters_and_exclusive_outp
     args = ['scoped-evaluation', '--snapshot-file', str(snapshot), '--credentials-file', str(credential),
         '--principal-kind', 'session', '--questions', str(questions), '--splits', str(splits),
         '--bm25-index', str(bundle.settings.bm25_index), '--dense-index', str(bundle.settings.dense_index),
-        '--source-types', 'jira', '--dense-block-rows', '3', '--read-more-chars', '80', '--limit', '1']
+        '--source-types', 'jira', '--dense-block-rows', '3', '--read-more-chars', '80', '--limit', '1',
+        # The fixture documents are one line each: a 6,000-character excerpt (the default) is the
+        # whole document, which leaves read-more nothing to add. Keep the original excerpts here.
+        '--passage-chars', 'off']
     args += ['--output', str(output)] if command == 'baseline' else [
         '--output-dir', str(output), '--bm25-weights', '0.5', '--write-baselines']
     monkeypatch.setattr('sys.argv', args)
