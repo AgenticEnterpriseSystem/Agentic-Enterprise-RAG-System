@@ -83,6 +83,9 @@ CONFIGS = {
     "A2": ("main + fixes", {**FIXES, "RAG_MAX_TOKENS": "21120"}),
     "10b": ("10 + fixes (5 docs, 3,000-char trim)", {**LONG, **FIXES, "RAG_EVIDENCE_DOC_LIMIT": "5",
                                                        "RAG_MAX_TOKENS": "37120"}),
+    # The original baseline: BM25+ search only, one pass (search, then answer; no critic or
+    # follow-ups), 5 documents of 3,000 characters, main's limits. Runs in "baseline" mode.
+    "BM25": ("BM25+ single pass (original baseline)", {"RAG_EVIDENCE_DOC_LIMIT": "5"}),
     "12": ("real 6,000-char excerpts, 5 docs + fixes", {**LONG, **FIXES, "RAG_CONTEXT_PASSAGE_CHARS": "6000",
                                                         "RAG_EVIDENCE_DOC_LIMIT": "5", "RAG_MAX_TOKENS": "43000"}),
 }
@@ -359,7 +362,10 @@ def main():
     if not wanted_arms or not set(wanted_arms) <= {"no reranker", "reranker"}:
         parser.error('--arms takes "no reranker" and/or "reranker"')
 
-    os.environ.update(build_environment(ROOT, os.environ, "hybrid"))
+    retrieval = "bm25" if args.config == "BM25" else "hybrid"
+    if args.config == "BM25":
+        modes = ["baseline"]  # single pass: one search, one answer
+    os.environ.update(build_environment(ROOT, os.environ, retrieval))
     label = args.label
     if args.config:
         name, changes = CONFIGS[args.config]
