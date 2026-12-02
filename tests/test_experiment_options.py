@@ -121,7 +121,9 @@ def test_web_settings_read_the_experiment_options(monkeypatch):
     assert settings.hybrid_config().passage_chars == 6000
     defaults = WebSettings()
     assert (defaults.passage_chars, defaults.read_more_chars, defaults.clarification,
-            defaults.matching_source) == (None, 3000, True, False)
+            defaults.matching_source) == (6000, 3000, True, False)
+    monkeypatch.setenv('RAG_PASSAGE_CHARS', 'off')
+    assert WebSettings.from_env().passage_chars is None
 
 
 def test_over_long_critic_reply_is_repaired_instead_of_rejected():

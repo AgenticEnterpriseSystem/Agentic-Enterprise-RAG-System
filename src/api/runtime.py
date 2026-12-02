@@ -155,13 +155,16 @@ class WebSettings(RetrievalSettings):
     question_budget_usd: float = Field(default=.1, gt=0)
     max_seconds: float = Field(default=120, gt=0, le=300)
     request_timeout_seconds: float | None = Field(default=None, gt=0, le=360)
-    max_tokens: int = Field(default=16000, ge=256, le=64000)
-    max_context_chars: int = Field(default=24000, ge=128, le=48000)
-    model_max_output_tokens: int = Field(default=1024, strict=True, ge=128, le=8192)
-    critic_max_output_tokens: int = Field(default=2048, strict=True, ge=128, le=8192)
+    # Defaults chosen by the critic/evidence experiments (docs/CRITIC_EVIDENCE_EXPERIMENTS.md,
+    # preset 12): the critic reads 5 documents of 6,000 characters. The evidence budget is the
+    # token allowance minus reserved output, so 43,000 tokens fit all 5 excerpts.
+    max_tokens: int = Field(default=43000, ge=256, le=64000)
+    max_context_chars: int = Field(default=48000, ge=128, le=48000)
+    model_max_output_tokens: int = Field(default=2048, strict=True, ge=128, le=8192)
+    critic_max_output_tokens: int = Field(default=4096, strict=True, ge=128, le=8192)
     max_rounds: int = Field(default=2, ge=1, le=5)
     top_k: int = Field(default=5, ge=1, le=20)
-    evidence_doc_limit: Literal[5, 8, 10] = 8
+    evidence_doc_limit: Literal[5, 8, 10] = 5
     # Experiment options (hira/testing); the defaults keep main's behaviour.
     read_more_chars: int = Field(default=3000, ge=0, le=6000)  # 0 turns read-more off
     clarification: bool = True
@@ -175,6 +178,11 @@ class WebSettings(RetrievalSettings):
     @classmethod
     def csv(cls, value):
         return tuple(s.strip() for s in value.split(',') if s.strip()) if isinstance(value, str) else value
+
+    @field_validator('context_passage_chars', mode='before')
+    @classmethod
+    def context_size_off(cls, value):
+        return None if isinstance(value, str) and value.strip().lower() in ('off', 'none', '0') else value
 
     @field_validator('request_timeout_seconds', mode='before')
     @classmethod

@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ROOT = Path(__file__).resolve().parents[1]
 # Full corpus source: the upstream generator repository at a pinned commit.
@@ -28,10 +28,15 @@ class RetrievalSettings(BaseModel):
     candidate_k: int = Field(default=50, ge=1, le=100)
     rerank_k: int = Field(default=50, ge=1, le=200)
     rrf_k: float = Field(default=60.0, ge=0)
-    # Experiment option (hira/testing): excerpt size per hybrid result, re-cut from the whole
-    # document around the matched passage. Unset keeps the default 3,000-character BM25+ slice
-    # or BGE passage.
-    passage_chars: int | None = Field(default=None, ge=500, le=20000)
+    # Excerpt size per hybrid result, re-cut from the whole document around the matched passage
+    # (docs/CRITIC_EVIDENCE_EXPERIMENTS.md). "off" keeps main's 3,000-character BM25+ slice or
+    # BGE passage. Ranking is unaffected: only the returned text changes.
+    passage_chars: int | None = Field(default=6000, ge=500, le=20000)
+
+    @field_validator('passage_chars', mode='before')
+    @classmethod
+    def passage_chars_off(cls, value):
+        return None if isinstance(value, str) and value.strip().lower() in ('off', 'none', '0') else value
 
     def hybrid_config(self):
         from src.retrieval.hybrid import HybridConfig

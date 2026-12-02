@@ -78,8 +78,9 @@ def main():
     args = parser.parse_args()
 
     os.environ.update(build_environment(ROOT, os.environ, "hybrid"))
-    for name in ("RAG_PASSAGE_CHARS", "RAG_CONTEXT_PASSAGE_CHARS", "RAG_RERANKER"):
-        os.environ.pop(name, None)  # The plain hybrid retriever; each setting is applied below.
+    # The plain hybrid retriever (main's excerpts); each setting is applied below.
+    os.environ.update({"RAG_PASSAGE_CHARS": "off", "RAG_CONTEXT_PASSAGE_CHARS": "off"})
+    os.environ.pop("RAG_RERANKER", None)
     from src.api.runtime import WebSettings, load_retriever
     from src.contracts import SearchRequest, UserContext
     from src.evaluation.run_retrieval import load_questions

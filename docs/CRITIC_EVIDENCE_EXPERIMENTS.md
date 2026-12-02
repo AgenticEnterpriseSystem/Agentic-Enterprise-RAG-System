@@ -208,3 +208,13 @@ of the gold answer rise from 46% to 64%. By type, context recall rises most for 
 unchanged. The remaining limit is search: in about 29% of questions no reference document is in
 the top 5, mostly reworded (semantic) questions.
 
+## Adopted as the default (2026-12-02)
+
+Configuration 12 is now the default on this branch, for the web app, Docker (`compose.yaml`) and
+`.env.example`: `RAG_PASSAGE_CHARS=6000`, `RAG_EVIDENCE_DOC_LIMIT=5`, `RAG_MAX_TOKENS=43000`,
+`RAG_MAX_CONTEXT_CHARS=48000`, `RAG_MODEL_MAX_OUTPUT_TOKENS=2048`, `RAG_CRITIC_MAX_OUTPUT_TOKENS=4096`,
+with the critic-reply repair on. The database-backed search path used by Docker (`store.py`) now
+applies the same excerpt size. `RAG_PASSAGE_CHARS=off` restores main's excerpts; the `A` preset of
+`scripts/time_agent.py` sets it, so it still reproduces main. An existing `.env` copied from the
+old example keeps the old values until they are removed or updated.
+

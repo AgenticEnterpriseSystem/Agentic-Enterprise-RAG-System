@@ -49,7 +49,7 @@ RECORD = ROOT / "evaluation/agent_development/20261021.json"
 # Planned configurations (docs/CRITIC_EVIDENCE_EXPERIMENTS.md). "A" is main as released; every
 # other entry changes only the settings it lists. Longer excerpts need a larger context and
 # token allowance, or most of each excerpt would be cropped: 8 x 6,000 = 48,000 characters.
-MAIN = {"RAG_PASSAGE_CHARS": "", "RAG_CONTEXT_PASSAGE_CHARS": "", "RAG_READ_MORE_CHARS": "3000", "RAG_CLARIFICATION": "true",
+MAIN = {"RAG_PASSAGE_CHARS": "off", "RAG_CONTEXT_PASSAGE_CHARS": "off", "RAG_READ_MORE_CHARS": "3000", "RAG_CLARIFICATION": "true",
         "RAG_MATCHING_SOURCE": "false", "RAG_EVIDENCE_DOC_LIMIT": "8",
         "RAG_MODEL_MAX_OUTPUT_TOKENS": "1024", "RAG_CRITIC_MAX_OUTPUT_TOKENS": "2048",
         "RAG_MAX_TOKENS": "16000", "RAG_MAX_CONTEXT_CHARS": "24000", "RAG_MAX_ROUNDS": "2",

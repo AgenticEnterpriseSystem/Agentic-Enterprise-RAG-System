@@ -91,12 +91,12 @@ def test_failed_recorder_does_not_break_queries(monkeypatch):
 
 
 def test_evidence_environment_and_admin_defaults_are_explicit(monkeypatch):
-    assert WebSettings().evidence_doc_limit == 8
+    assert WebSettings().evidence_doc_limit == 5
     assert WebSettings().observability_admin_user_ids == ()
-    monkeypatch.setenv('RAG_EVIDENCE_DOC_LIMIT', '5')
+    monkeypatch.setenv('RAG_EVIDENCE_DOC_LIMIT', '8')
     monkeypatch.setenv('RAG_OBSERVABILITY_ADMIN_USER_IDS', 'user-one, user-two')
     value = WebSettings.from_env()
-    assert value.evidence_doc_limit == 5
+    assert value.evidence_doc_limit == 8
     assert value.observability_admin_user_ids == ('user-one', 'user-two')
     monkeypatch.setenv('RAG_EVIDENCE_DOC_LIMIT', '10')
     assert WebSettings.from_env().evidence_doc_limit == 10
