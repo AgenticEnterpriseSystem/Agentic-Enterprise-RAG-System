@@ -1,19 +1,22 @@
 # Documentation
 
-New to the project? Read [Setup](WEB_APP.md) to run the app, or
-[How the system works](SYSTEM.md) to understand it first.
+Start with the [Quickstart](QUICKSTART.md) to run the app locally. For a specific
+configuration, permission, or troubleshooting question, use the [local app
+reference](WEB_APP.md).
 
 ## Choose a guide
 
 | Guide | What it explains |
 | --- | --- |
 | [Project README](../README.md) | What the app does and where to start |
-| [Setup](WEB_APP.md) | Install, prepare data, start Docker, create accounts, grant access and use the app |
+| [Quickstart](QUICKSTART.md) | Start here for a first installation, from cloning the repo to running a search |
+| [Local app reference](WEB_APP.md) | Document grants, live mode, Observability, configuration, backups, and troubleshooting |
 | [Current status](STATUS.md) | What was checked, known issues and remaining work |
 | [How the system works](SYSTEM.md) | Login, permissions, hybrid search, the critic and final answers |
 | [Dataset](DATA_CARD.md) | Where the documents come from and what they contain |
 | [Retriever](model_card_hybrid_retriever.md) | Keyword search, embeddings, ranking settings and measured retrieval results |
 | [Full-corpus guide](FULL_CORPUS.md) | Prepare the complete dataset and understand earlier retrieval experiments |
+| [Critic and evidence experiments](CRITIC_EVIDENCE_EXPERIMENTS.md) | Results behind the five-document, 6,000-character defaults |
 | [Evaluation](EVALUATION.md) | Test search, the agent and answers without mixing their results |
 | [Human-versus-LLM answer review](ANSWER_REVIEW.md) | Score saved answers yourself, then compare with the machine grades |
 | [Historical answer baseline](ANSWER_EVALUATION.md) | Understand the older BM25/GPT-OSS answers and same-model judge |

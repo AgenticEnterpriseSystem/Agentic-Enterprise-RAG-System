@@ -1,176 +1,64 @@
-# Set up and use the local app
-
-If you only want to use an already-running installation, ask its operator for
-the reachable URL and your own login. You do not need Docker. The operator must
-create the account and grant its documents; you can then go straight to
-[Open Search](#use-and-restart-the-application).
-
-The path below installs a separate database on your own computer. Start with the unpaid
-retrieval mode: it searches documents and shows sources, but does not call a
-language model or generate an answer. Enable paid answers only after that works.
-
-The code is in Git. The large document, search-index and model files are separate.
-Your accounts, passwords, document permissions and PostgreSQL database are local
-to your installation. Pulling the code does not copy Jane's installation.
-
-For what has actually been tested, read [Current status](STATUS.md). The local
-checks do not prove answer correctness or that a new teammate's setup will work
-without help. Hira's independent setup is still an important check.
+# Local app reference
 
 <a id="prepare-the-machine"></a>
 <a id="run-the-local-application"></a>
+<a id="1-check-your-computer"></a>
+<a id="3-create-your-private-configuration"></a>
 
-## 1. Check your computer
+For a fresh macOS or Linux installation, follow the [Quickstart](QUICKSTART.md).
+It covers prerequisites, downloads, Docker setup, and creating a login.
 
-The documented setup is for macOS or Linux. You need:
+If someone already runs the app for you, ask them for the URL and an account
+with document access. Sign in and wait for **Ready**. In retrieval-only mode,
+Search shows source excerpts. Generated answers require [live mode](#enable-live-generation).
 
-- Git and Python 3.11 on the host.
-- Docker with Compose v2.10 or later. Start Docker before using the commands.
-- A 16 GiB machine, with about 8 GiB available to Docker's virtual machine.
-- Disk space for the downloaded files, Docker's copies, images, database and a
-  backup. The build checks for 12 GiB of free headroom; that is not the total
-  space the project needs. Staging also checks the files still to copy plus an
-  8 GiB reserve.
-
-Docker builds the frontend, so you do not need host Node.js for this path.
-The app has a 6 GiB / 2 CPU limit. PostgreSQL has a 384 MiB / 1 CPU limit.
-Neither gets extra swap beyond its memory allowance.
-
-Open a terminal in the repository folder—the one containing `compose.yaml`:
-
-```sh
-python3 --version
-docker compose version
-docker system df
-df -h .
-```
-
-Keep the data outside folders that can replace local files with cloud-only
-placeholders. Do not copy someone else's `.env.local`, database volume or cookies.
+## Data and installation details
 
 <a id="get-the-artifacts"></a>
 <a id="hybrid-handoff"></a>
+<a id="2-get-the-three-input-directories"></a>
 
-## 2. Get the three input directories
+The app uses three prepared folders:
 
-A search **index** is a saved structure that makes searching faster. An
-**embedding model** converts a question into numbers for semantic search. Its
-cached weights are different from the already indexed document vectors.
-
-Prepare these directories before running setup:
-
-| Directory | What goes in it |
+| Folder | Contents |
 | --- | --- |
-| `.cache/hybrid-artifacts/` | Complete document file and both prebuilt indexes |
-| `.cache/models/` | The exact embedding model revision named by the dense index |
-| `.cache/local-source/` | The upstream dataset Git checkout used to import native Jira fields |
+| `.cache/hybrid-artifacts/` | The document file and complete BM25+ and dense indexes |
+| `.cache/models/` | The complete embedding model cache for the revision in the dense index |
+| `.cache/local-source/` | The pinned upstream dataset checkout used for native Jira fields |
 
-Download `files_web_app` from the
-[team Drive folder](https://drive.google.com/drive/folders/1ltfTpNLGdl_S9dBnozACJj3Eo1_Cc8i7?usp=sharing).
-If Drive splits the download into ZIP files, combine their contents without
-replacing different copies. The final layout must be:
-
-```text
-.cache/hybrid-artifacts/
-  documents.parquet
-  indexes/
-    bm25/
-      manifest.json
-      ...all other index files...
-    dense-bge-base/
-      manifest.json
-      doc_ids.json
-      ...every declared .npy and .parquet shard...
-```
-
-A **manifest** records what a file set contains and the versions it uses. Keep
-all files it declares. Saved evaluation results cannot replace the indexes.
-`questions.jsonl` is needed for evaluation, but not for serving the app.
-See [Data and index details](FULL_CORPUS.md) if the download layout is unclear.
-
-Ask for the team's verified model cache, or use the optional download command
-[later in this guide](#download-the-model-cache-yourself). Copy the complete
-`models--BAAI--bge-base-en-v1.5` cache directory, including files that snapshot
-links point to. A folder containing only broken shortcuts will not work.
-
-Get the dataset source at the required commit:
-
-```sh
-git clone https://github.com/onyx-dot-app/EnterpriseRAG-Bench.git .cache/local-source
-git -C .cache/local-source checkout --detach d36685e273713975ee20299bbf1ab64165575b3c
-```
-
-This checkout supplies original Jira fields and source history. It does not
-supply an authoritative real-company user-to-document permission system.
-
-## 3. Create your private configuration
-
-These examples use a new Docker project named `redwood-hira` on port 8000.
-Use an unused project name if another copy is already installed.
-
-```sh
-python3 scripts/local_stack.py --env-file .env.local init \
-  --artifacts-dir "$PWD/.cache/hybrid-artifacts" \
-  --models-dir "$PWD/.cache/models" \
-  --source-repo-dir "$PWD/.cache/local-source" \
-  --operator-dir "$PWD/.cache/local-operator" \
-  --project redwood-hira --port 8000
-python3 scripts/local_stack.py --env-file .env.local plan
-```
-
-`init` reads `.env.example` and creates a new mode-600 `.env.local`: only its
-owner can read or write it. It generates three different database passwords.
-It does not overwrite an existing file, start Docker, create a user or grant
-access. Keep `.env.example` as a template with empty password/API-key fields.
-Never commit `.env.local`.
+See [download the bundle](QUICKSTART.md#3-download-the-document-bundle) for the
+layout and [full-corpus details](FULL_CORPUS.md) for index preparation. Keep all
+manifest-listed shards and model cache files, including the files referenced by
+snapshot links. The serving app can run without the evaluation questions file.
 
 <a id="initialize-and-import"></a>
+<a id="4-build-copy-and-import"></a>
 
-## 4. Build, copy and import
+[Bootstrap](QUICKSTART.md#7-build-and-start-the-app) builds images, verifies
+and copies data and model files, imports documents and Jira records, and starts
+the app. The build checks for 12 GiB of free headroom. Data staging checks for
+space for the remaining files plus an 8 GiB reserve. Plan for both the downloads
+and their Docker-managed copies.
 
-```sh
-python3 scripts/local_stack.py --env-file .env.local bootstrap
-curl --fail --max-time 5 http://127.0.0.1:8000/api/health
-curl --fail --max-time 5 http://127.0.0.1:8000/api/ready
-```
-
-`bootstrap` builds the images, verifies and copies the data/model files into
-Docker-managed volumes, creates the database tables, imports documents and Jira
-records, and starts the app. A **volume** stores data outside a container, so
-recreating the container does not erase the database. Initial setup can take time.
-
-`health` reports that the process is alive. `ready` checks current dependencies;
-503 means it is starting or unavailable. Neither response proves answer quality.
-If setup stops, read [Troubleshooting](#validation-and-troubleshooting) before
-retrying. Do not delete volumes to get past a failure.
+The app container is limited to 6 GiB and 2 CPUs. PostgreSQL is limited to
+384 MiB and 1 CPU. Keep your installation's private `.env.local` and database
+volumes together. If bootstrap fails, see [Troubleshooting](#validation-and-troubleshooting).
 
 <a id="local-account-api"></a>
 <a id="provision-local-accounts"></a>
+<a id="5-create-hiras-login"></a>
 
-## 5. Create Hira's login
+## Accounts and document access
 
-An **operator** is the person administering this installation. The operator runs
-steps 5 and 6; a test user with a provided login can skip them. If you are setting
-up your own machine, you perform these steps for your own database.
-
-Run this from an interactive terminal. Enter a private password of at least
-12 characters when prompted; do not put it in a command argument.
-
-```sh
-python3 scripts/local_stack.py --env-file .env.local operator -- \
-  python -m src.auth.accounts create hira --display-name Hira --role employee
-```
-
-Save the returned `user_id`. This is the account's stable internal ID; it is not
-the username. Hira's ID on her computer will differ from an ID on Jane's computer.
-
-A new account has **no document access**. A role such as `employee`, `ceo` or
-`admin` is descriptive and grants nothing. The next step assigns documents.
+[Create a local login](QUICKSTART.md#8-create-your-login) and keep the returned
+`user_id` for the permission patch below. A new account starts with no
+document access. A role label such as `employee` grants no access by itself.
 
 <a id="reviewed-document-permissions"></a>
 <a id="apply-reviewed-document-permissions"></a>
+<a id="6-give-the-login-reviewed-document-access"></a>
 
-## 6. Give the login reviewed document access
+### Grant a reviewed set of documents
 
 For a small test, choose the documents the user is allowed to read. This command
 prints the imported snapshot and five existing candidate IDs, without reading
@@ -245,12 +133,11 @@ and before returning a response. PostgreSQL also enforces **row-level security
 No request field or role label can bypass those checks.
 
 <a id="use-and-restart-the-application"></a>
+<a id="7-open-search-and-optionally-observability"></a>
 
-## 7. Open Search and, optionally, Observability
+## Search and Observability
 
-Open <http://127.0.0.1:8000>, sign in as `hira`, and wait for **Ready**.
-The initial mode returns permitted sources only. It does not run the critic or
-produce an AI answer. Use a question about a document granted in step 6.
+[Open Search](QUICKSTART.md#10-open-the-app) and ask about a document granted to your account.
 
 Source cards show exact passages and citation IDs. Native Jira cards show actual
 imported fields; missing fields stay unavailable. Jira counts describe canonical
@@ -284,37 +171,19 @@ HTTP request keeps that slot until its real worker finishes. Sign out or account
 changes clear the displayed answer, sources and diagnostics.
 
 <a id="enable-live-generation"></a>
+<a id="8-enable-generated-answers-only-when-approved"></a>
 
-## 8. Enable generated answers only when approved
+## Live mode and spending limits
 
 Live mode sends the question and selected permitted excerpts to Anthropic for
 routing, critique and generation. Agree on the model, excerpt transfer, number
 of questions and spending cap before using it. Do not reuse Jane's private key
 or assume her earlier test approvals cover another installation.
 
-Edit the existing private `.env.local`. Keep its database secrets, paths and
-`RAG_DEMO_ACCESS=false`. Replace these settings; do not append duplicates:
-
-```dotenv
-RAG_MODE=live
-RAG_RETRIEVAL=hybrid
-RAG_ALLOW_PAID=true
-ANTHROPIC_API_KEY=<private API key>
-RAG_MODEL=claude-haiku-4-5-20251001
-RAG_INPUT_PRICE=1
-RAG_OUTPUT_PRICE=5
-RAG_BUDGET_USD=0.50
-RAG_QUESTION_BUDGET_USD=0.10
-```
-
-The model and prices are the project's November 2026 test configuration, not a
-current provider price quotation. Confirm access and prices before paid use.
-Prices are USD per million input/output tokens. Use the agreed budgets.
-
-```sh
-chmod 600 .env.local
-python3 scripts/local_stack.py --env-file .env.local up
-```
+Follow the [live-mode setup](QUICKSTART.md#11-optional-turn-on-ai-answers) in
+your existing private `.env.local`. Keep the database settings, paths, and
+`RAG_DEMO_ACCESS=false`. The example rates are in USD per million tokens.
+Confirm the provider's rates and model access before making paid calls.
 
 Only then submit approved test questions. Check the actual answer, citation
 buttons, source cards, search steps and usage. A cited answer can still select
@@ -326,22 +195,24 @@ lifetime bill limit, and a restart does not refund previous or uncertain spend.
 There are no automatic model retries in the managed runtime.
 
 To return to unpaid search, set `RAG_MODE=retrieval`, `RAG_ALLOW_PAID=false` and
-`RAG_BUDGET_USD=0`, clear an unneeded API key, then run the same `up` command.
-Documents, accounts and grants are preserved.
+`RAG_BUDGET_USD=0`, clear an unneeded API key, then [restart the app](#stop-and-restart).
 
 <a id="evidence-context-and-observability-november-16"></a>
 <a id="model-request-and-database-limits"></a>
 
 ## Settings you may need
 
+These values are the [Compose defaults](../compose.yaml). Existing private settings can override them.
+
 | Setting | Managed default | What it limits |
 | --- | --- | --- |
-| `RAG_EVIDENCE_DOC_LIMIT` | 8; supports 5, 8 or 10 | Unique documents in the shared critic/generator input |
+| `RAG_EVIDENCE_DOC_LIMIT` | 5; supports 5, 8 or 10 | Unique documents in the shared critic/generator input |
 | `RAG_TOP_K` | 5 | Native row limit; text search returns up to the greater of this and the document ceiling |
-| `RAG_MAX_CONTEXT_CHARS` | 24,000 | Evidence characters; token reserves may reduce the selected context |
-| `RAG_CRITIC_MAX_OUTPUT_TOKENS` | 2,048 | Critic output |
-| `RAG_MODEL_MAX_OUTPUT_TOKENS` | 1,024 | Router/generator output |
-| `RAG_MAX_TOKENS` | 16,000 | Total tokens for one question, across all stages |
+| `RAG_PASSAGE_CHARS` | 6,000 | Characters per retrieved excerpt |
+| `RAG_MAX_CONTEXT_CHARS` | 48,000 | Evidence characters; token reserves may reduce the selected context |
+| `RAG_CRITIC_MAX_OUTPUT_TOKENS` | 4,096 | Critic output |
+| `RAG_MODEL_MAX_OUTPUT_TOKENS` | 2,048 | Router/generator output |
+| `RAG_MAX_TOKENS` | 43,000 | Total tokens for one question, across all stages |
 | `RAG_MAX_ROUNDS` | 2 | Adaptive search rounds |
 | `RAG_MAX_SECONDS` | 120 seconds | Agent execution allowance |
 | `RAG_REQUEST_TIMEOUT_SECONDS` | 180 seconds | Query HTTP wait, including work before/after the agent |
@@ -420,22 +291,10 @@ full-corpus resource use or answer quality.
 
 <a id="download-the-model-cache-yourself"></a>
 
-## Optional: download the model cache yourself
+## Download the embedding model
 
-Skip this if you received the complete verified cache. This command downloads
-the exact model recorded by the dense index; it does not call a paid answer model:
-
-```sh
-mkdir -p .cache/models
-docker build --build-arg INSTALL_HYBRID=true --target app -t redwood-rag:models .
-docker run --rm --user "$(id -u):$(id -g)" \
-  --mount "type=bind,src=$PWD/.cache/hybrid-artifacts/indexes/dense-bge-base,dst=/index,readonly" \
-  --mount "type=bind,src=$PWD/.cache/models,dst=/app/.cache/models" \
-  -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 \
-  -e HF_HOME=/tmp/hf -e XDG_CACHE_HOME=/tmp/cache \
-  redwood-rag:models python -c \
-  "from pathlib import Path; from src.retrieval.corpus_dense import EmbeddingModel; model = EmbeddingModel.for_index(Path('/index'), device='cpu', batch_size=1); print(model.identity)"
-```
+Follow [Download the embedding model](QUICKSTART.md#4-download-the-embedding-model)
+to fetch the exact model revision required by the dense index.
 
 <a id="full-benchmark-qa-access"></a>
 
@@ -446,7 +305,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 Use this only after explicitly reviewing access to **all** imported fictional
 benchmark documents. It is for local testing, not an enterprise ACL policy.
-The account must already be a human login created in step 5. Do not use
+The account must already be a human login created through the Quickstart. Do not use
 `benchmark-create`: it creates a separate command-line benchmark account that
 cannot sign into the web app.
 
