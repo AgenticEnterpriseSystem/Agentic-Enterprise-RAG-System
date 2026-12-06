@@ -393,10 +393,11 @@ def test_bootstrap_is_signed_bound_and_expires_at_exact_boundary(auth):
 
 def test_wrong_passwords_throttle_failures_but_never_lock_out_the_real_user(auth):
     service = service_for(auth, per_login_attempts=2)
-    # The first wrong password is a plain failure; the second exhausts the
-    # per-login window, so further FAILED attempts are throttled.
-    error_code(lambda: login(auth, service=service, password="wrong fixture password"),
-               "invalid_credentials", 401)
+    # The first two wrong passwords use up the per-login budget as plain
+    # failures; a further FAILED attempt is throttled.
+    for _ in range(2):
+        error_code(lambda: login(auth, service=service, password="wrong fixture password"),
+                   "invalid_credentials", 401)
     error_code(lambda: login(auth, service=service, password="wrong fixture password"),
                "rate_limited", 429)
     # A correct password is never gated by the limiter, so the real user signs in

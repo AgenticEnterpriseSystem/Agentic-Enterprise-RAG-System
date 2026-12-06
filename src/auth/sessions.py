@@ -117,9 +117,9 @@ class _AttemptLimiter:
                 mapping.move_to_end(key)
                 while len(mapping) > self.settings.throttle_capacity:
                     mapping.popitem(last=False)
-            exhausted = (self.global_bucket[1] >= self.settings.global_attempts
-                         or self.logins[login][1] >= self.settings.per_login_attempts
-                         or self.ips[ip][1] >= self.settings.per_ip_attempts)
+            exhausted = (self.global_bucket[1] > self.settings.global_attempts
+                         or self.logins[login][1] > self.settings.per_login_attempts
+                         or self.ips[ip][1] > self.settings.per_ip_attempts)
             if not exhausted:
                 return None
             return max(1, math.ceil(self.settings.throttle_window_seconds - (now - global_bucket[0])))
