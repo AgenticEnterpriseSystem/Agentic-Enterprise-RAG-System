@@ -5,7 +5,7 @@
 <a id="1-check-your-computer"></a>
 <a id="3-create-your-private-configuration"></a>
 
-For a fresh macOS or Linux installation, follow the [Quickstart](QUICKSTART.md).
+For a fresh macOS, Linux, or Windows (WSL2) installation, follow the [Quickstart](QUICKSTART.md).
 It covers prerequisites, downloads, Docker setup, and creating a login.
 
 If someone already runs the app for you, ask them for the URL and an account
@@ -92,7 +92,8 @@ A **snapshot** identifies one fixed, verified version of the corpus. The candida
 IDs above are examples to review, not automatic recommendations for access.
 
 Save a reviewed file at `.cache/local-operator/hira-access.json`. Replace every
-placeholder below, including all snapshot values, before running it:
+placeholder below, including all snapshot values, before running it.
+`document_count` must be the number the command above printed, not `0`:
 
 ```json
 {

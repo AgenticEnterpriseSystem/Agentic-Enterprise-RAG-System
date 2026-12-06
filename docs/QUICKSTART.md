@@ -1,6 +1,7 @@
 # Quick start: run Redwood on your computer
 
-Follow these steps to set up the local Search app on macOS or Linux. Each check
+Follow these steps to set up the local Search app on macOS, Linux, or Windows
+(through WSL2). Each check
 helps you confirm that the previous step worked. A fresh installation on every
 supported environment has yet to be verified.
 
@@ -12,7 +13,11 @@ For more background on any step, see the [full reference guide](WEB_APP.md).
 
 ## What you need
 
-- A Mac or Linux computer with 16 GiB of RAM.
+- A Mac, Linux, or Windows computer with 16 GiB of RAM.
+- **Windows only:** install WSL2 with Ubuntu, and turn on Docker Desktop's WSL
+  integration for Ubuntu. Run every command in this guide in the Ubuntu
+  terminal, and keep the repository in your Ubuntu home folder (for example
+  `~/`), not under `/mnt/c`. The commands don't work in PowerShell.
 - Free disk space of at least twice the size of the Drive download plus 20 GiB.
   The data is stored once in this folder and copied once into Docker.
 - [Git](https://git-scm.com/downloads) and Python 3.11 or newer.
@@ -33,8 +38,9 @@ docker compose version
 docker info >/dev/null
 ```
 
-**Check:** Git, Python, and Docker Compose print a version, and `docker info`
-exits successfully. If the Compose command fails, check that Compose v2 is
+**Check:** Git, Python, and Docker Compose each print a version that meets the
+requirements in [What you need](#what-you-need), and `docker info` exits
+successfully. If the Compose command fails, check that Compose v2.10 or later is
 installed. If `docker info` fails, start Docker and check that your account can
 reach the Docker daemon.
 
@@ -55,7 +61,9 @@ The documents and search indexes are distributed separately. If Drive denies
 access, ask a team member for access to the verified bundle. Open the
 [Google Drive folder](https://drive.google.com/drive/folders/1ltfTpNLGdl_S9dBnozACJj3Eo1_Cc8i7?usp=sharing),
 download the `files_web_app` folder, and unzip it. If Drive gives you several
-ZIP files, unzip all of them into the same place.
+ZIP files, unzip all of them into the same place. On Windows, the download goes
+to your Windows folders; copy the files into the repository from the Ubuntu
+terminal, where your C: drive appears as `/mnt/c`.
 
 Move the files so that the layout inside this repository looks exactly like this:
 
@@ -95,11 +103,15 @@ docker build --build-arg INSTALL_HYBRID=true --target app -t redwood-rag:models 
 docker run --rm --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$PWD/.cache/hybrid-artifacts/indexes/dense-bge-base,dst=/index,readonly" \
   --mount "type=bind,src=$PWD/.cache/models,dst=/app/.cache/models" \
-  -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 \
+  -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 -e HF_HUB_DISABLE_XET=1 \
   -e HF_HOME=/tmp/hf -e XDG_CACHE_HOME=/tmp/cache \
   redwood-rag:models python -c \
   "from pathlib import Path; from src.retrieval.corpus_dense import EmbeddingModel; model = EmbeddingModel.for_index(Path('/index'), device='cpu', batch_size=1); print(model.identity)"
 ```
+
+`HF_HUB_DISABLE_XET=1` keeps every model file inside the model's own folder.
+Without it, step 7 fails with `Model links must resolve to ordinary files inside
+that model cache`.
 
 **Check:** the last command prints the model name, and this prints a folder:
 
