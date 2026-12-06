@@ -80,7 +80,7 @@ Earlier retrieval scores are explained in
   a demo video is linked [above](#demo).
 - **Adaptive agent:** the critic checks each fact the question asks for (supported, missing,
   conflicting or ambiguous). The agent can read more of a found document, search again, or
-  ask the user to clarify, using up to eight documents of evidence.
+  ask the user to clarify, using up to five documents of evidence.
 - **Retrieval results** (300 development questions, 282 scored; calibration checked once on 94):
 
   | Method | Recall@10 | nDCG@10 | Calibration Recall@10 |
@@ -95,13 +95,19 @@ Earlier retrieval scores are explained in
   17 answered: 7 correct, 2 partly correct, 8 wrong; 7 asked the user to clarify. Every
   answer that cited a reference document was correct or partly correct; the wrong answers
   came from similar documents when search missed the right one.
-- **Further experiments on `hira/dev`** (not in this release): longer evidence excerpts
-  (6,000 characters) and two agent fixes raised answered questions from 25 to 34 of 70, and
-  gave 7 correct and only 2 wrong answers on the 25 questions. Whole-document rerankers and
-  path headers were tested and not adopted. Details:
-  [docs/HIRA_DEV_EXPERIMENTS.md](docs/HIRA_DEV_EXPERIMENTS.md).
-- **Next:** combine the checklist critic with longer excerpts and a rule that answers must
-  cite a matching source; validate critic decisions and answer grades with human review.
+- **Final results** (100 calibration questions, each graded against its reference answer by a
+  model judge):
+
+  | System | Correct | Useful | Missed | Wrong | Median time | Cost per question |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Standard RAG (BM25+, one pass) | 40 | 54 | 30 | 12 | 5.9 s | 0.7¢ |
+  | Hybrid search, one pass | 46 | 60 | 23 | 13 | 21.9 s | 1.0¢ |
+  | **Adaptive agent (final)** | **51** | **68** | **15** | 14 | 31.2 s | 2.4¢ |
+
+  Useful = correct or partly correct; missed = an answerable question left without an answer.
+  Better search adds 6 correct answers and the agent 5 more, with no errors in the final run.
+  Most remaining failures start with search never finding the right document, often for
+  reworded questions.
 
 <a id="documentation"></a>
 
