@@ -108,6 +108,8 @@ Earlier retrieval scores are explained in
   Better search adds 6 correct answers and the agent 5 more, with no errors in the final run.
   Most remaining failures start with search never finding the right document, often for
   reworded questions.
+  To reproduce this table, see
+  [docs/CRITIC_EVIDENCE_EXPERIMENTS.md](docs/CRITIC_EVIDENCE_EXPERIMENTS.md#reproduce-the-final-results-table).
 
 <a id="documentation"></a>
 

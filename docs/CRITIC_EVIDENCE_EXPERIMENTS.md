@@ -240,3 +240,38 @@ shown to the critic 0.666, cited in the answer 0.611; at least one reference sho
 - Three of the four info-not-found questions were declined; `qst_0485` was answered (wrong).
 - No errors, no question over 120 s; the critic repair fired 3 times.
 
+### Final comparison: standard RAG, hybrid single pass and the final system, 2026-12-03
+
+The same 100 calibration questions, graded against the reference answers by the same judge. This is
+the results table in the main README.
+
+| System | Correct | Partly | Useful | Correctly declined | Missed | Wrong | Errors | Median time | Cost per question |
+|---|---|---|---|---|---|---|---|---|---|
+| Standard RAG (BM25+, one pass) | 40 | 14 | 54 | 4 | 30 | 12 | 1 | 5.9 s | 0.7 cents |
+| Hybrid search, one pass | 46 | 14 | 60 | 4 | 23 | 13 | 0 | 21.9 s | 1.0 cents |
+| **Final system (configuration 12)** | **51** | **17** | **68** | 3 | **15** | 14 | **0** | 31.2 s | 2.4 cents |
+
+Missed: an answerable question left without an answer (declined, clarification or budget stop);
+standard RAG's one error is counted there. Correctly declined: four questions have no answer in any
+document. Better search and evidence add 6 correct answers; the critic and second round add 5 more.
+Of the agent's 9 correct answers that the hybrid single pass missed, 8 already had the reference
+document in the first search's evidence.
+
+### Reproduce the final results table
+
+Run from the repository root with live-mode settings in `.env` (`RAG_ALLOW_PAID=true`, `RAG_MODEL`,
+`ANTHROPIC_API_KEY`) and the indexes from the [Quickstart](QUICKSTART.md). Each run grades its own
+answers afterwards (about $0.10 per 100 answers) and writes `results.json` and `grades.json` to a new
+folder under `.cache/agent-timing/`.
+
+```sh
+python scripts/time_agent.py --config BM25 --split calibration --count 100 --budget-usd 2
+python scripts/time_agent.py --config 12 --modes baseline --split calibration --count 100 --budget-usd 2
+python scripts/time_agent.py --config 12 --split calibration --count 100 --max-seconds 200 --budget-usd 5
+python scripts/grade_answers.py .cache/agent-timing/*calibration/results.json --by-question
+```
+
+The rows above, in order: standard RAG, hybrid single pass, final system. The last command compares
+the saved runs question by question; it reuses saved grades, so it costs nothing. Expect small
+differences between reruns, because model replies can vary.
+
