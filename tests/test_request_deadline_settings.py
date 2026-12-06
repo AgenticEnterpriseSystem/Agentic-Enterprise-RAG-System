@@ -13,9 +13,9 @@ def test_omitted_http_deadline_preserves_existing_callers():
 def test_explicit_http_envelope_is_separate_from_agent_and_spending_limits():
     settings = WebSettings(request_timeout_seconds=180, budget_usd=.5)
     assert settings.effective_request_timeout_seconds == 180
-    assert settings.max_seconds == 120 and settings.max_tokens == 16000
+    assert settings.max_seconds == 120 and settings.max_tokens == 43000
     assert settings.question_budget_usd == .1 and settings.budget_usd == .5
-    assert settings.critic_max_output_tokens == 2048 and settings.model_max_output_tokens == 1024
+    assert settings.critic_max_output_tokens == 4096 and settings.model_max_output_tokens == 2048
 
 
 @pytest.mark.parametrize('value', [True, False, 0, -1, 119.99, 360.01, float('nan'), float('inf')])

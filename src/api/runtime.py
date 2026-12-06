@@ -155,19 +155,34 @@ class WebSettings(RetrievalSettings):
     question_budget_usd: float = Field(default=.1, gt=0)
     max_seconds: float = Field(default=120, gt=0, le=300)
     request_timeout_seconds: float | None = Field(default=None, gt=0, le=360)
-    max_tokens: int = Field(default=16000, ge=256, le=64000)
-    max_context_chars: int = Field(default=24000, ge=128, le=48000)
-    model_max_output_tokens: int = Field(default=1024, strict=True, ge=128, le=8192)
-    critic_max_output_tokens: int = Field(default=2048, strict=True, ge=128, le=8192)
+    # Defaults chosen by the critic/evidence experiments (docs/CRITIC_EVIDENCE_EXPERIMENTS.md,
+    # preset 12): the critic reads 5 documents of 6,000 characters. The evidence budget is the
+    # token allowance minus reserved output, so 43,000 tokens fit all 5 excerpts.
+    max_tokens: int = Field(default=43000, ge=256, le=64000)
+    max_context_chars: int = Field(default=48000, ge=128, le=48000)
+    model_max_output_tokens: int = Field(default=2048, strict=True, ge=128, le=8192)
+    critic_max_output_tokens: int = Field(default=4096, strict=True, ge=128, le=8192)
     max_rounds: int = Field(default=2, ge=1, le=5)
     top_k: int = Field(default=5, ge=1, le=20)
-    evidence_doc_limit: Literal[5, 8, 10] = 8
+    evidence_doc_limit: Literal[5, 8, 10] = 5
+    # Experiment options (hira/testing); the defaults keep main's behaviour.
+    read_more_chars: int = Field(default=3000, ge=0, le=6000)  # 0 turns read-more off
+    clarification: bool = True
+    matching_source: bool = False
+    # Excerpt characters kept for the critic and answer step; unset follows RAG_PASSAGE_CHARS.
+    context_passage_chars: int | None = Field(default=None, ge=500, le=20000)
+    repair_critic_output: bool = True  # Keep an over-long critic checklist instead of failing
     observability_admin_user_ids: tuple[str, ...] = ()
 
     @field_validator('allowed_sources', 'allowed_origins', 'observability_admin_user_ids', mode='before')
     @classmethod
     def csv(cls, value):
         return tuple(s.strip() for s in value.split(',') if s.strip()) if isinstance(value, str) else value
+
+    @field_validator('context_passage_chars', mode='before')
+    @classmethod
+    def context_size_off(cls, value):
+        return None if isinstance(value, str) and value.strip().lower() in ('off', 'none', '0') else value
 
     @field_validator('request_timeout_seconds', mode='before')
     @classmethod
@@ -287,12 +302,14 @@ class Runtime:
         output_limit = (provider.config.max_output_tokens if provider is not None and isinstance(provider, AnthropicProvider)
                         else settings.model_max_output_tokens)
         self.agent = (SearchAgent(retriever, EvidenceCritic(provider, generation,
-                max_output_tokens=settings.critic_max_output_tokens),
+                max_output_tokens=settings.critic_max_output_tokens, matching_source=settings.matching_source, repair_output=settings.repair_critic_output),
             GroundedGenerator(provider, generation), config=AgentConfig(
                 max_rounds=settings.max_rounds, max_context_chars=settings.max_context_chars,
                 evidence_doc_limit=settings.evidence_doc_limit,
                 critic_max_output_tokens=settings.critic_max_output_tokens,
                 generation_max_output_tokens=output_limit,
+                read_more_chars=settings.read_more_chars, clarification=settings.clarification,
+                context_passage_chars=settings.context_passage_chars or settings.passage_chars,
                 max_tokens=settings.max_tokens, max_seconds=settings.max_seconds,
                 max_cost_usd=settings.question_budget_usd if settings.mode == 'live' else 0))
             if provider else None)
@@ -807,10 +824,13 @@ class AuthenticatedRuntime:
                     'Verified native Jira records and exact counts of canonical source records; native keys may repeat.',
                     ('lookup', 'filter', 'count'), ('doc_id', 'native_key', 'status', 'priority', 'project_id'))}
                 agent = SearchAgent(bridge, EvidenceCritic(self.provider, generation, on_input=on_critic_input,
-                        max_output_tokens=self.settings.critic_max_output_tokens),
+                        max_output_tokens=self.settings.critic_max_output_tokens,
+                        matching_source=self.settings.matching_source, repair_output=self.settings.repair_critic_output),
                     GroundedGenerator(self.provider, generation, on_input=on_input), router=self.router,
                     tools=tools, config=AgentConfig(max_rounds=self.settings.max_rounds,
                         evidence_doc_limit=self.settings.evidence_doc_limit,
+                        read_more_chars=self.settings.read_more_chars, clarification=self.settings.clarification,
+                        context_passage_chars=self.settings.context_passage_chars or self.settings.passage_chars,
                         critic_max_output_tokens=self.settings.critic_max_output_tokens,
                         generation_max_output_tokens=(self.provider.config.max_output_tokens
                             if isinstance(self.provider, AnthropicProvider) else getattr(self,
@@ -1070,7 +1090,7 @@ def _provider(settings, *, allow_fixture):
             raise RuntimeConfigurationError('Live mode requires positive RAG_BUDGET_USD, RAG_INPUT_PRICE and RAG_OUTPUT_PRICE.')
         config = AnthropicConfig(model=settings.model, allow_paid=True, budget_usd=settings.budget_usd,
             input_usd_per_million=settings.input_price, output_usd_per_million=settings.output_price,
-            max_output_tokens=settings.model_max_output_tokens, timeout_seconds=min(30, settings.max_seconds))
+            max_output_tokens=settings.model_max_output_tokens, timeout_seconds=min(max(30, settings.critic_max_output_tokens // 70), settings.max_seconds))
         provider = AnthropicProvider(config)
     elif settings.mode == 'fixture' and allow_fixture:
         provider = FixtureProvider()

@@ -24,9 +24,10 @@ def no_services(monkeypatch):
 
 def test_stage_defaults_preserve_existing_run_and_cost_limits():
     settings = R.WebSettings()
-    assert settings.model_max_output_tokens == 1024
-    assert settings.critic_max_output_tokens == 2048
-    assert settings.max_tokens == 16000 and settings.max_seconds == 120
+    # Defaults chosen by the critic/evidence experiments (docs/CRITIC_EVIDENCE_EXPERIMENTS.md).
+    assert settings.model_max_output_tokens == 2048
+    assert settings.critic_max_output_tokens == 4096
+    assert settings.max_tokens == 43000 and settings.max_seconds == 120
     assert settings.question_budget_usd == .1 and settings.budget_usd == 0
 
 
@@ -115,14 +116,14 @@ def test_actual_anthropic_caps_export_adaptive_only_and_injected_base_wins(monke
 
 @pytest.mark.parametrize('attested', [False, True])
 def test_opaque_provider_cap_is_not_invented_but_can_be_explicitly_attested(monkeypatch, attested):
-    kwargs = {'provider_critic_max_output_tokens': 2048} if attested else {}
+    kwargs = {'provider_critic_max_output_tokens': 4096} if attested else {}
     runtime = authenticated_runtime(monkeypatch, provider=R.FixtureProvider(),
         provider_identity=ModelProvenance(provider='scripted-fixture', model_id='stage-unit'), **kwargs)
     profile = runtime._scientific_profile(QueryRequest(question='Synthetic', mode='agentic'))
     assert ('critic_max_output_tokens' in profile['budgets']) is attested
     if attested:
-        assert profile['budgets']['critic_max_output_tokens'] == 2048
-    assert profile['retrieval_config']['configured_stage_output_limits']['critic_max_output_tokens'] == 2048
+        assert profile['budgets']['critic_max_output_tokens'] == 4096
+    assert profile['retrieval_config']['configured_stage_output_limits']['critic_max_output_tokens'] == 4096
 
 
 @pytest.mark.parametrize('value', [True, 1024, '2048'])

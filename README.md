@@ -35,25 +35,13 @@ answers and the model-driven agent need the separate live-mode setup.
 
 ## Run it on your computer
 
-Start with the [step-by-step setup guide](docs/WEB_APP.md). You will need:
+Start with the [Quickstart](docs/QUICKSTART.md) for a local setup on macOS or
+Linux. You’ll need Docker with Compose, Python 3.11+, sufficient memory and
+disk space, and access to the team's prepared data bundle. The Quickstart
+starts with retrieval-only search and covers optional paid AI answers.
 
-1. Git, Python 3.11 and Docker with Compose.
-2. A computer with 16 GiB of RAM and about 8 GiB available to Docker.
-3. The prepared document and search-index bundle, a matching embedding-model
-   cache, and the dataset source checkout described in the guide.
-
-The large data files are **not included in Git**. The team's prepared bundle is
-in `files_web_app` in the [team Drive folder](https://drive.google.com/drive/folders/1ltfTpNLGdl_S9dBnozACJj3Eo1_Cc8i7?usp=sharing).
-Team-folder access may be needed. The setup guide explains the additional model
-and source files and how to check them.
-
-Setup creates the database and starts the app, but it does not create a login.
-You must [create an account and grant document access](docs/WEB_APP.md#local-account-api).
-Then open **http://127.0.0.1:8000** on the computer running Docker.
-
-To enable generated answers, follow
-[live-mode setup](docs/WEB_APP.md#enable-live-generation). It explains the API
-key, document excerpts sent to Anthropic, and spending limits.
+See the [full setup guide](docs/WEB_APP.md) for configuration, document grants,
+and troubleshooting.
 
 ## Testing a teammate's version
 
@@ -121,7 +109,7 @@ Earlier retrieval scores are explained in
 
 | I want to… | Read this |
 | --- | --- |
-| Install and use the app | [Setup](docs/WEB_APP.md) |
+| Install and use the app | [Quickstart](docs/QUICKSTART.md) · [Full setup guide](docs/WEB_APP.md) |
 | Understand the search and agent workflow | [How the system works](docs/SYSTEM.md) |
 | See completed work and open issues | [Current status](docs/STATUS.md) |
 | Understand the dataset | [Dataset guide](docs/DATA_CARD.md) |

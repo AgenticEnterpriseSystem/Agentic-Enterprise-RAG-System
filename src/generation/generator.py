@@ -135,7 +135,7 @@ def model_context(request, limit):
 
 
 def select_context(request, limit):
-    from src.retrieval.passages import PASSAGE_CHARS, bounded_passage
+    from src.retrieval.passages import bounded_passage, context_passage_chars
 
     selected = []
     remaining = limit
@@ -151,7 +151,7 @@ def select_context(request, limit):
         # Avoid sending a meaningless fragment when the remaining budget is tiny.
         if len(item.chunk.text) > remaining and remaining < 32:
             continue
-        item = bounded_passage(item, request.question, min(PASSAGE_CHARS, remaining))
+        item = bounded_passage(item, request.question, min(context_passage_chars(), remaining))
         selected.append(item)
         remaining -= len(item.chunk.text)
     return selected
@@ -402,6 +402,8 @@ class AnthropicProvider:
             input_tokens * config.input_usd_per_million
             + output_tokens * config.output_usd_per_million
         ) / 1_000_000
+        # Settle the worst-case reservation to the actual cost, so unused output allowance
+        # does not count against the provider's spending cap.
         # Reconcile the worst-case reservation down to the real cost. The call
         # reserved input + the full output limit up front; now that the real
         # output size is known, return the unused remainder. Without this the

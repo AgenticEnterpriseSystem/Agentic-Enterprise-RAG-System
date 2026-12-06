@@ -918,3 +918,18 @@ def test_oversized_query_is_rejected_before_scoring_encoding_or_body_access(kind
     with pytest.raises(ValueError, match="8000"):
         retriever.search(context(store), "q" * 8001, guard=Guard())
     assert store.body_reads == store.spans == encoder.calls == index.calls == []
+
+
+def test_store_hybrid_uses_the_configured_excerpt_size_and_widens_short_spans():
+    body = "word " * 3000 + "needle " + "word " * 3000
+    store = fixture_store({"alpha": body, "beta": "needle beta"})
+    middle = body.index("needle")
+    rows = (candidate(store, "alpha", start=middle - 1000, end=middle + 1000, score=.9),)
+    default, _, _ = hybrid(store, rows=rows, config=HybridConfig(candidate_k=2, rerank_k=2))
+    wide, _, _ = hybrid(store, rows=rows, config=HybridConfig(candidate_k=2, rerank_k=2, passage_chars=6000))
+    plain = [item.chunk for item in default.search(context(store), "needle", guard=Guard(), top_k=2)]
+    longer = [item.chunk for item in wide.search(context(store), "needle", guard=Guard(), top_k=2)]
+    assert max(len(chunk.text) for chunk in plain) <= 3000  # main: 3,000-character windows
+    alpha = next(chunk for chunk in longer if chunk.doc_id == "alpha")
+    assert len(alpha.text) == 6000 and "needle" in alpha.text
+    assert alpha.text == body[alpha.start_char:alpha.end_char]

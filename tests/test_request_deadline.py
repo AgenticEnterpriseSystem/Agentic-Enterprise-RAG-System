@@ -62,8 +62,8 @@ def test_http_envelope_includes_preagent_work_without_expanding_agent_budget(req
         assert actual.answer.status == "answered"
         assert actual.trace.total_latency_ms < config.max_seconds * 1000
         assert timings["agent_elapsed"] < config.max_seconds
-        assert config.max_seconds == .12 and config.max_tokens == 16000
-        assert config.max_context_chars == 24000 and config.question_budget_usd == .1
+        assert config.max_seconds == .12 and config.max_tokens == 43000
+        assert config.max_context_chars == 48000 and config.question_budget_usd == .1
         assert actual.trace.usage.api_calls == 0 and actual.trace.usage.estimated_cost_usd == 0
         if expected_status == 200:
             assert QueryResponse.model_validate(response.json()) == actual

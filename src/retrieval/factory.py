@@ -102,6 +102,9 @@ def add_retrieval_arguments(parser, *, index_flag='--bm25-index', weight=True):
     for name in ('candidate_k', 'rerank_k', 'rrf_k'):
         value = getattr(defaults, name)
         parser.add_argument('--' + name.replace('_', '-'), type=type(value), default=value)
+    parser.add_argument('--passage-chars', default=defaults.passage_chars,
+                        help='Characters per returned excerpt (default %(default)s); off keeps the original '
+                             '3,000-character slices and BGE passages. Ranking is unaffected')
 
 
 def settings_from_args(args, **overrides):

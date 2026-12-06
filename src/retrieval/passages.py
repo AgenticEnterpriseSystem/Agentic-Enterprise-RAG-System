@@ -4,10 +4,29 @@ Character windows are a cheap lexical heuristic, not a claim of token-optimal
 chunking. Dense evidence already carries its retrieval-selected passage.
 """
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from src.contracts import Evidence
 
 PASSAGE_CHARS = 3000
+# Experiment option (hira/testing): how much of each excerpt context selection keeps for the
+# critic and the answer step. Unset keeps main's 3,000 characters.
+_CONTEXT_PASSAGE_CHARS = ContextVar('context_passage_chars', default=None)
+
+
+def context_passage_chars() -> int:
+    return _CONTEXT_PASSAGE_CHARS.get() or PASSAGE_CHARS
+
+
+@contextmanager
+def context_passage_size(chars):
+    """Use `chars` per excerpt in context selection for the duration of one agent run."""
+    token = _CONTEXT_PASSAGE_CHARS.set(chars)
+    try:
+        yield
+    finally:
+        _CONTEXT_PASSAGE_CHARS.reset(token)
 _STOPWORDS = frozenset("a an and are as at be by do does for from how i in is it of on or that the this to was what when where which who why with".split())
 
 
