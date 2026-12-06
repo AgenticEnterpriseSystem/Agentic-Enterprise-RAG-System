@@ -51,7 +51,7 @@ The critic suggests actions; the router/search agent carries them out. Query ref
 
 ### How much evidence reaches the models
 
-The managed app selects **at most eight unique documents** for the shared critic/generator context. This ceiling is configurable to 5, 8 or 10. Several passages from one document count once. A native Jira record and passage from the same document share that slot. A computed count is one atomic evidence item, not a list limited to eight underlying rows.
+The managed app selects **at most five unique documents** for the shared critic/generator context. This ceiling is configurable to 5, 8 or 10. Several passages from one document count once. A native Jira record and passage from the same document share that slot. A computed count is one atomic evidence item, not a list limited to eight underlying rows.
 
 Eight is a maximum, not a target. Character and token budgets can leave fewer documents. Each text search requests up to the greater of `top_k` and this ceiling: eight hits in the managed profile. Multiple searches can collect a larger pool before shared selection. Earlier `top_k=5` therefore did not mean a global five-document context.
 

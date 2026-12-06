@@ -45,7 +45,7 @@ The `retrieval` profile searches real permitted documents without model-generate
 4. **Model processing.** The router receives the question, available capabilities and relevant critic feedback. Critic/generator calls receive bounded selected permitted text/metadata or native evidence. They do not receive the whole corpus, account passwords, browser cookies or API keys as evidence.
 5. **Release.** The app rechecks current access, source identity and citation membership. The UI displays exact excerpts. These checks establish source identity and access, not whether every answer claim is true or follows from its citation.
 
-The shared model context has a default ceiling of eight unique documents, configurable to 5, 8 or 10. It may contain fewer because of text/token limits. Supported earlier passages are retained exactly, and the critic/generator use the same frozen ordered evidence. Multiple passages from one document count once. Counts are separate atomic evidence, not eight-row samples.
+The shared model context has a default ceiling of five unique documents, configurable to 5, 8 or 10. It may contain fewer because of text/token limits. Supported earlier passages are retained exactly, and the critic/generator use the same frozen ordered evidence. Multiple passages from one document count once. Counts are separate atomic evidence, not eight-row samples.
 
 The default 24,000-character evidence limit counts passage bodies and serialized native items. Titles, instructions, schema and other prompt metadata add more content. Actual provider token counting and per-question budgets remain binding.
 
@@ -127,7 +127,7 @@ Health/readiness endpoints show whether the service is alive and ready. Current-
 - **Valid citations can support false claims.** In six offline scripted red-team cases, a valid citation to a 10 MB limit did not prevent a generated claim of 10,000 MB. Invented citations were rejected. This demonstrates a missing final semantic-support check, not a live Haiku failure rate. The evidence critic runs before the answer is written.
 - **Prompt-injection resistance is not proven.** Access tests and defensive prompts establish specific controls, not safety against every malicious document. No content-moderation filter is implemented.
 - **Critic calibration is unfinished.** The fact checklist is useful structure, not human truth. Model decisions have no independent human calibration labels or accepted freeze. The larger output allowance and context-sharing heuristic can still hit token, time or cost limits.
-- **Evidence is incomplete.** A useful fact can be outside a selected/cropped passage. Eight documents is a ceiling, not a relevance guarantee. Unknown dates cannot prove freshness or current production state.
+- **Evidence is incomplete.** A useful fact can be outside a selected/cropped passage. Five documents is a ceiling, not a relevance guarantee. Unknown dates cannot prove freshness or current production state.
 - **Clarification has no chat memory.** The user must submit a new complete question. There is no persistent multi-turn conversation or answer streaming.
 - **Permissions are locally defined.** The app does not import native enterprise ACLs or infer manager/folder inheritance. Synthetic access tests do not validate a real organization's policies.
 - **Operations remain local.** Fresh teammate setup, broader load/hardware tests, public hosting, distributed admission and automatic retention/deletion are not established.

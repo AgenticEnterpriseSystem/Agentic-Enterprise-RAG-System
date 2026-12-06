@@ -40,7 +40,7 @@ The authenticated app uses a bounded reader over saved dense-vector shards, with
 
 A **scope** is the documents this user may read; a **permission mask** marks the permitted document positions. Scope is resolved before search. Dense search checks it before question encoding and masks denied rows before similarity scoring. BM25 applies its mask before candidate selection. PostgreSQL loads only selected permitted bodies and checks access again. The shared vector files still have to be traversed: a small scope is not a guarantee of proportional disk/memory/time savings.
 
-The managed app requests up to eight text hits per query and then selects at most eight unique documents for the shared critic/answer context, subject to smaller text/token budgets. Configurable ceilings are 5, 8 and 10. Several queries can collect a larger pool. This differs from historical retrieval scoring at top 10 or 20, and earlier `top_k=5` was not a global five-document context.
+The managed app requests up to five text hits per query and then selects at most five unique documents for the shared critic/answer context, subject to smaller text/token budgets. Configurable ceilings are 5, 8 and 10. Several queries can collect a larger pool. This differs from historical retrieval scoring at top 10 or 20, and earlier `top_k=5` was not a global five-document context.
 
 ## Intended use
 

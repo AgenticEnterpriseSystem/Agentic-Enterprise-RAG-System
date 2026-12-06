@@ -48,7 +48,7 @@ For fair comparisons, keep the questions, documents the user can access, indexes
 
 The current app uses the user's live permissions before retrieval and again before evidence is used or released. The critic checks requested facts, can ask for more search or adjacent text, and can request clarification. Exact supported passages survive later rounds. The critic and generator use the same frozen evidence when generation follows an assessment. A clarification does not retain a conversation; the user must submit a new complete question.
 
-The shared context ceiling defaults to **8 unique documents**, configurable to 5 or 10. Several passages from one document count once. This is a maximum, not a requirement to fill the context. Character and token budgets can select fewer documents. Native records keep their real fields; counts remain atomic results, not fabricated passages.
+The shared context ceiling defaults to **5 unique documents**, configurable to 8 or 10. Several passages from one document count once. This is a maximum, not a requirement to fill the context. Character and token budgets can select fewer documents. Native records keep their real fields; counts remain atomic results, not fabricated passages.
 
 Current verification includes real authenticated browser flows, generated answers and citations on an earlier build, and a final-build missing-evidence clarification after two critic rounds and `read_more`. One source-supported date disagreed with the dataset reference: April 7 versus April 6. The final clarification made **no answer-generator call**. These are functional checks, not a controlled 5-versus-8 quality comparison. See [Current status](STATUS.md) for the exact limits and remaining work.
 

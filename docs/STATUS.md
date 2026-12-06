@@ -14,7 +14,7 @@ work or every answer will be correct.
 | Fixed RAG | One routed search round, followed by answer generation in live mode |
 | Adaptive agent | A critic checks requested facts; the workflow can read more or search again |
 | Jira tools | Look up and count imported records when verified fields and coverage are available |
-| Evidence context | At most eight unique documents shared by the critic and final generator, also limited by text and token budgets |
+| Evidence context | At most five unique documents shared by the critic and final generator, also limited by text and token budgets |
 | Source display | Answers, source previews, citations and step/usage information |
 | Observability | Separate `/observability` page for explicitly allowed admins |
 | External evaluation | Separate tooling can grade saved answers and audit citations; those grades still need human review |

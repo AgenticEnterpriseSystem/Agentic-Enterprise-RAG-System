@@ -85,9 +85,9 @@ row-level security: database checks that reject unauthorized rows. Access and
 snapshot freshness are checked again around model work and final output. A
 cached catalogue contains metadata, not document bodies or permission authority.
 
-The default shared evidence ceiling is eight unique documents, configurable as
+The default shared evidence ceiling is five unique documents, configurable as
 5, 8 or 10. Several passages from one document count once. The character and
-16,000-token question budgets may allow fewer documents; eight is not a quota.
+43,000-token question budgets may allow fewer documents; five is not a quota.
 The critic and generator use the same frozen selected evidence. The native tool's
 `top_k=5`, each retriever's 50 candidates and this evidence ceiling are different
 limits. See [application settings](WEB_APP.md#model-request-and-database-limits).
